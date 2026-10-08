@@ -4,6 +4,17 @@ All notable changes to this project are documented in this file.
 
 The format is based on Keep a Changelog and this project follows Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- `examples/p45b/molicel-p45b-dfn.bpx.json`: About:Energy's Doyle-Fuller-Newman parameterisation of the Molicel INR21700-P45B (Dickinson et al., J. Electrochem. Soc. 173, 190507 (2026), doi:10.1149/1945-7111/aea1c1), the article's BPX 1.1.1 supplementary file copied byte for byte. It is licensed CC BY-NC-ND 4.0, not Apache-2.0; the folder README and NOTICE say so, and the README documents the file's two `User-defined` BPX extensions (contact resistance, Landesfeind–Gasteiger electrolyte) and a factor-of-two discrepancy in the Si hysteresis decay constant against the copy in the AEPyBaMM repository.
+- Tutorial 5, "Add a physics-based model": binds the DFN to the P45B twin by reference (`kind="bpx"`, `source`) as version 8, runs the 1C discharge in PyBaMM through AEPyBaMM as version 9, and compares all three models against the linked measurement (RMSE: vendor ECM 76.9 mV, fitted ECM 55.6 mV, DFN 36.7 mV). No SDK changes; the tutorial installs `aepybamm` (PyBaMM 26.7.x, `bpx` 1.1.1) next to the `sim` and `fit` extras.
+
+### Fixed
+
+- Tutorial hand-offs: "Simulate the twin's ECM" and "Link measured data" no longer call their successor the final tutorial.
+
 ## [0.4.1] - 2026-08-13
 
 ### Changed (breaking, draft format)

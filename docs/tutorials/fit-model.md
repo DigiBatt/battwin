@@ -126,3 +126,5 @@ The calibrated model hugs the measured curve through the bulk of the discharge, 
 The full loop, in seven hash-chained documents: the twin was identified from a registry, given a state, bound to an open model, simulated, confronted with measurement, judged (77 mV, SoH 95%), and finally **calibrated to the physical cell it mirrors** — with the generic and fitted models carried side by side, each declaring where it is valid and where its numbers came from. That is the difference between a parameter file and a digital twin: the twin accumulates evidence about one specific battery, verifiably.
 
 For the task-shaped version of fitting, see [Fit ECM parameters](../howto/fit-parameters.md); for the API, [`battwin.fit`](../reference/api.md).
+
+The calibrated ECM still misses the end-of-discharge knee, and the previous section explained why no resistance fit can reach it. The final tutorial gives the twin a model built from the cell's electrochemistry instead, About:Energy's published DFN parameterisation of the same P45B, and lets the measurement judge it: [Add a physics-based model](physics-model.md).

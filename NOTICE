@@ -3,3 +3,11 @@ Copyright 2025 Simon Clark
 
 This product includes software developed within the DigiBatt project,
 funded by the European Union under grant agreement 101103997.
+
+The example files in examples/p45b/ are third-party material by About:Energy Ltd
+and are not covered by the Apache-2.0 licence of this repository:
+molicel-p45b-2rc.ecm-ps.json and p45b-measured-1c-25degC.bdf.csv are derived
+from Zenodo record 10.5281/zenodo.19052626 (CC-BY-4.0); molicel-p45b-dfn.bpx.json
+is an unmodified copy of supplementary material to J. Electrochem. Soc. 173,
+190507 (2026), doi:10.1149/1945-7111/aea1c1 (CC BY-NC-ND 4.0). See
+examples/p45b/README.md for full attribution.
