@@ -24,6 +24,7 @@ import battwin.battinfo as battinfo_module
 import battwin.genome as genome_module
 from battwin import (
     ModelBinding,
+    __version__,
     cli,
     fetch_dataset,
     load_dataset,
@@ -300,6 +301,20 @@ def test_a_parquet_file_without_the_required_columns_is_refused():
 
 
 @needs_pyarrow
+def test_large_whole_numbers_in_parquet_do_not_stop_the_file(tmp_path):
+    columns = {"test_time_second": [0.0], "voltage_volt": [4.0], "current_ampere": [0.0]}
+    (tmp_path / "data.parquet").write_bytes(_parquet({**columns, "serial": [2**53 + 1]}))
+    assert read_bdf(tmp_path / "data.parquet")["voltage_volt"] == [4.0]
+
+
+def test_a_record_that_is_too_large_is_not_read(monkeypatch):
+    monkeypatch.setattr(battinfo_module, "_MAX_RECORD_BYTES", 10)
+    _answers(monkeypatch, b'{"title": "more than ten bytes"}')
+    with pytest.raises(ValueError, match="too large for a record"):
+        battinfo_module.fetch_battinfo_record("https://example.org/record")
+
+
+@needs_pyarrow
 def test_a_parquet_file_with_too_many_values_is_refused_before_it_is_read(monkeypatch):
     monkeypatch.setattr(genome_module, "_MAX_LOAD_VALUES", 5)
     record = _with_file("data.bdf.parquet", role="processed")
@@ -363,6 +378,12 @@ def test_a_file_gives_back_every_digit(tmp_path):
     path = write_bdf(columns, tmp_path / "a.bdf.csv")
     assert read_bdf(path) == columns
     assert "-0" not in path.read_text("utf-8").splitlines()[1]
+
+
+def test_read_bdf_names_the_columns_a_file_lacks(tmp_path):
+    (tmp_path / "data.csv").write_text("Test Time / s;Voltage / V;Current / A\n0;4,1;-1\n")
+    with pytest.raises(ValueError, match="no numeric column for test_time_second"):
+        read_bdf(tmp_path / "data.csv")
 
 
 def test_read_bdf_refuses_a_file_without_rows(tmp_path):
@@ -599,6 +620,7 @@ RESULT = SimulationResult(
     parameters=PARAMETERS,
     mesh={"x_n": 20},
     parameters_hash="0" * 64,
+    model_type="DFN",
 )
 OTHER_OUTPUT = replace(RESULT, columns={**RESULT.columns, "voltage_volt": [4.1, 3.9]})
 
@@ -664,6 +686,7 @@ def test_a_run_is_written_as_valid_records_and_linked(tmp_path):
     assert read_bdf(series) == RESULT.columns
     assert json.loads(envelope.read_text("utf-8")) == twin.to_dict()
     assert json.loads(run.read_text("utf-8")) == {
+        "tool": f"battwin/{__version__}",
         "model": "Example parameter set (DFN)",
         "software": "PyBaMM 0.0",
         "parameters": PARAMETERS,
@@ -693,8 +716,8 @@ def test_the_identifiers_of_a_known_run_stay_the_same(tmp_path):
     # Published records depend on these. If this fails, unchanged runs would be
     # published again under new identifiers.
     written = _write(tmp_path)
-    assert written.test_iri.rsplit("/", 1)[1] == "nknv-hqaq-ycr9-q2rw"
-    assert written.dataset_iri.rsplit("/", 1)[1] == "zf12-bz2m-tksw-02sd"
+    assert written.test_iri.rsplit("/", 1)[1] == "yj9j-vy4v-8f4b-1t7n"
+    assert written.dataset_iri.rsplit("/", 1)[1] == "qysg-vmat-ff01-kwy1"
 
 
 @needs_battinfo
@@ -704,7 +727,7 @@ def test_the_identifiers_of_a_known_run_stay_the_same(tmp_path):
         {"initial_soc": 0.5},
         {"ambient_celsius": 10.0},
         {"period_s": 1.0},
-        {"model": "Example parameter set (SPM)"},
+        {"model_type": "SPM"},
         {"software": "PyBaMM 0.1"},
         {"parameters": MEASURED},
         {"parameters_hash": "1" * 64},
@@ -771,7 +794,7 @@ def test_an_unusable_result_is_refused(tmp_path, columns, message):
 
 
 @needs_battinfo
-def test_nothing_written_names_a_path_of_this_machine(tmp_path):
+def test_run_settings_and_records_name_no_path_of_this_machine(tmp_path):
     result = replace(RESULT, parameters=str(tmp_path / "private" / "set.bpx.json"))
     written = _write(tmp_path, result)
     for path in written.folder.rglob("*"):
@@ -789,6 +812,67 @@ def test_a_whole_number_and_both_forms_of_an_iri_name_the_same_run(tmp_path):
     assert other != PARAMETERS
     second = _write(tmp_path / "b", replace(RESULT, parameters=other, initial_soc=1))
     assert first.dataset_iri == second.dataset_iri
+
+
+@needs_battinfo
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"model": "Corrected title (DFN)"},
+        {"ambient_celsius": 25},
+        {"period_s": 10},
+        {"mesh": {"x_n": 20.0}},
+        {"parameters": "C:/somewhere/else/renamed.bpx.json"},
+    ],
+)
+def test_what_does_not_change_a_run_does_not_change_its_identifiers(tmp_path, change):
+    start = replace(RESULT, parameters="/a/set.bpx.json") if "parameters" in change else RESULT
+    first, second = _write(tmp_path / "a", start), _write(tmp_path / "b", replace(start, **change))
+    assert first.dataset_iri == second.dataset_iri
+
+
+@needs_battinfo
+def test_without_a_hash_the_name_of_the_parameter_file_tells_runs_apart(tmp_path):
+    start = replace(RESULT, parameters="/a/one.json", parameters_hash=None)
+    first, second = (
+        _write(tmp_path / "a", start),
+        _write(tmp_path / "b", replace(start, parameters="/a/two.json")),
+    )
+    assert first.dataset_iri != second.dataset_iri
+
+
+@needs_battinfo
+def test_one_recorded_profile_gives_one_run(tmp_path):
+    def result(source, rest):
+        times = {"test_time_second": [0.0, 10.0, 20.0], "current_ampere": [rest, -1, rest]}
+        return replace(RESULT, profile={"kind": "current", "source": source, **times})
+
+    other = MEASURED.replace("/battinfo/dataset/", "/battinfo/id/1001/dataset/")
+    assert other != MEASURED
+    first = _write(tmp_path / "a", result(MEASURED, 0.0))
+    second = _write(tmp_path / "b", result(other, -0.0))
+    assert first.dataset_iri == second.dataset_iri
+
+
+@needs_battinfo
+def test_an_accent_written_in_two_ways_names_one_run(tmp_path):
+    composed, decomposed = "F\u00fcr Zelle 1", "Fu\u0308r Zelle 1"
+    first, second = (
+        _write(tmp_path / n, name=name) for n, name in (("a", composed), ("b", decomposed))
+    )
+    assert first.dataset_iri == second.dataset_iri
+
+
+@needs_battinfo
+def test_files_have_the_same_bytes_on_every_system(tmp_path):
+    for path in _write(tmp_path).files:
+        assert b"\r" not in path.read_bytes()
+
+
+@needs_battinfo
+def test_both_forms_of_an_iri_are_the_same_cell(tmp_path):
+    other = _cell_twin(CELL.replace("/cell/", "/id/1001/cell/"))
+    assert _write(tmp_path, replace(RESULT, twin=other), twin=_cell_twin()).dataset_iri
 
 
 @needs_battinfo

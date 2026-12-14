@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ._version import __version__
 from .battinfo import (
     _product_block,
     envelope_from_battinfo,
@@ -435,7 +436,7 @@ def read_bdf(path: str | Path) -> dict[str, list[float]]:
 
 def _parse_bdf(body: bytes) -> dict[str, list[float]]:
     columns = _parquet_columns(body) if body[:4] == b"PAR1" else _csv_columns(body)
-    if not any(columns.values()):
+    if columns and not any(columns.values()):
         raise ValueError("the BDF file has no data rows")
     columns = _in_bdf_units(columns)
     missing = [
@@ -605,6 +606,7 @@ def write_records(
 
     source = _http(result.parameters)
     run = {
+        "tool": f"battwin/{__version__}",
         "model": result.model,
         "software": result.software,
         # A path says something about this machine and nothing to a reader elsewhere.
@@ -620,10 +622,26 @@ def write_records(
     # The "1" counts the revisions of this list of facts. Changing the list without
     # changing the number would give an unchanged run another identifier.
     facts: dict[str, Any] = {**run, "cell": seed_iri(cell_iri), "kind": kind, "name": name}
-    del facts["completed"]
+    del facts["completed"], facts["tool"]
+    # The type of the model and the content of its parameters say what ran. The name of the
+    # parameter set does not: correcting a title must not make another run of it.
+    if result.model_type and result.parameters_hash:
+        facts["model"] = result.model_type
+    from .sim import plain  # does not import PyBaMM
+
+    profile = plain(dict(result.profile))
+    if _http(profile.get("source")):
+        profile["source"] = seed_iri(profile["source"])
+    facts["profile"] = profile
+    facts |= {name: plain(facts[name]) for name in ("initial_soc", "ambient_celsius", "period_s")}
     # Both forms of a record's IRI name the same parameter set.
-    facts["parameters"] = [seed_iri(source)] if source else []
-    seed = "battwin-run:1:" + json.dumps(facts, sort_keys=True, separators=(",", ":"))
+    if source:
+        facts["parameters"] = [seed_iri(source)]
+    elif result.parameters_hash:
+        facts["parameters"] = []  # the hash says which, wherever the file was
+    seed = "battwin-run:1:" + json.dumps(
+        facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
     test_uid, dataset_uid = stable_uid(seed), stable_uid(seed + ":data")
 
     slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60].rstrip("-") or "run"
@@ -648,7 +666,9 @@ def write_records(
     twin_path = stored(".twin.json", lambda path: save(started_from, path))
     run_path = stored(
         ".run.json",
-        lambda path: path.write_text(json.dumps(run, indent=2) + "\n", encoding="utf-8"),
+        lambda path: path.write_text(
+            json.dumps(run, indent=2) + "\n", encoding="utf-8", newline="\n"
+        ),
     )
 
     def stamp(record: dict[str, Any]) -> None:

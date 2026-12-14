@@ -80,7 +80,15 @@ result = simulate(twin, measured, initial_soc=0.5, profile_source="https://w3id.
 
 `result.columns` has BDF names and signs, so it compares directly with a measured dataset. `result.warnings` says when a run stopped early, when steps were skipped and when something in the parameter set was read in a particular way. Check it before you use the numbers.
 
-A run ends where the voltage leaves the limits of the cell in the parameter set, and `result.completed` is then false. A step whose end condition is already met is skipped, as on a cycler, and `step_index` keeps the numbers of the steps that ran.
+`result.completed` is false when the run did not get through its profile. The reason is the last of the warnings. These are the usual ones:
+
+- The voltage left the limits of the cell in the parameter set. The result ends there, whatever the steps ask for. Where a step holds or ends at a limit, the solver gets 50 mV of room. A warning says when a held voltage drifts by more than 5 mV.
+- A step took longer than 24 hours without naming a duration, which is where PyBaMM stops. Write `"Discharge at 0.1 A for 100 hours or until 2.5 V"`. `steps_from_bmgen` does this for slow steps.
+- The solver failed. When that happens in the first step or with a recorded current, there is no result and the call raises an error.
+
+A step whose end condition is already met is skipped, as on a cycler. Such a run is completed, `warnings` names the steps, and `step_index` keeps the numbers of the steps that ran.
+
+A recorded current is followed until the simulated voltage reaches a limit. A measured charge with a constant-voltage phase at the limit therefore often ends there, because the model is a few millivolts off. A recording that begins with a rest on a full cell needs `initial_soc=0.9999`, so that the cell does not start at its limit.
 
 A BPX set runs isothermally at `ambient_celsius`. A step that `steps_from_bmgen` cannot translate raises an error, so a virtual test never quietly differs from the physical one.
 
@@ -115,7 +123,7 @@ The stored twin is complete. Everything in it is published under the licence you
 
 Nothing leaves your machine. Each run gets a folder of its own, and the files in it are named after their content. You can move the folder or hand it to a colleague, since its records name the files relative to the folder.
 
-The identifiers are made from what defines the run. Change the profile, the parameters or the starting state of charge, and the run gets new records. Write the same run again, and the records keep their identifiers, so a registry stores the result as a new version beside the earlier one.
+The identifiers are made from what defines the run, which includes the `name` and `kind` you give. Change the profile, the parameters or the starting state of charge, and the run gets new records. Write the same run again, and the records keep their identifiers, so a registry stores the result as a new version beside the earlier one.
 
 A result with missing values is refused. A run that stopped before the end of its profile is recorded as `aborted`.
 

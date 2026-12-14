@@ -44,5 +44,5 @@ def save(
     """
     target = Path(path)
     doc = envelope.to_jsonld() if jsonld else envelope.to_dict()
-    target.write_text(json.dumps(doc, indent=indent) + "\n", encoding="utf-8")
+    target.write_text(json.dumps(doc, indent=indent) + "\n", encoding="utf-8", newline="\n")
     return target
