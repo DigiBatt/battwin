@@ -19,12 +19,11 @@ characterization, not regression against a drive trace.
 
 from __future__ import annotations
 
-import csv
 from copy import deepcopy
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from .genome import read_bdf
 from .sim import _Value, build_thevenin
 
 __all__ = ["FitResult", "fit_thevenin", "read_bdf"]
@@ -42,15 +41,6 @@ def _require_pybop() -> Any:
             'with: pip install "battwin[fit]"'
         ) from exc
     return pybop
-
-
-def read_bdf(path: str | Path) -> dict[str, list[float]]:
-    """Read a BDF-convention CSV into columns of floats keyed by column name."""
-    with open(path, encoding="utf-8-sig", newline="") as f:
-        rows = list(csv.DictReader(f))
-    if not rows:
-        raise ValueError(f"{path}: no data rows")
-    return {name: [float(r[name]) for r in rows] for name in rows[0]}
 
 
 @dataclass

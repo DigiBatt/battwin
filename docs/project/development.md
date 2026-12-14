@@ -28,7 +28,8 @@ py -3 -m venv .venv
 ```
 
 The package needs only `pydantic` and `jsonschema`. The `shacl` extra adds a
-third, optional layer of checking.
+third, optional layer of checking. Tests that need another extra are skipped
+without it; install `.[dev,shacl,sim,data,records]` to run those as well.
 
 ## Running the checks
 
@@ -38,7 +39,7 @@ Every change should pass these before it is committed:
 ruff check .
 ruff format --check .
 mypy src
-pytest -q          # the test suite (currently 94 tests)
+pytest -q
 ```
 
 And, importantly for this package, a release-time check that the built package
@@ -47,7 +48,10 @@ context, and a set of SHACL shapes; if those are left out of the build, the
 tool installs but cannot validate anything. So at release time: build the
 package, install the built file into a fresh empty environment, and confirm it
 can validate the example and load all three data files. This package has been
-bitten twice by exactly this, so treat it as a required step, not a nicety.
+bitten twice by exactly this, so treat it as a required step, not a nicety. The
+`package` job in CI does this for every pull request, and
+`scripts/check_install.py` checks an installed battwin with and without its
+extras.
 
 ## How the code is organized
 

@@ -79,6 +79,24 @@ def _cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_pull(args: argparse.Namespace) -> int:
+    from .genome import pull
+
+    envelope = pull(
+        args.iri,
+        parameters=args.parameters,
+        datasets=args.dataset or True,
+        label=args.label,
+        twin_id=args.id,
+        created_by=args.created_by,
+    )
+    out = Path(args.out)
+    save(envelope, out, jsonld=args.jsonld)
+    print(envelope.summary())
+    print(f"wrote {out}")
+    return 0
+
+
 def _cmd_diff(args: argparse.Namespace) -> int:
     a, b = load(args.a), load(args.b)
     if a.id != b.id:
@@ -153,6 +171,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("-o", "--out", required=True)
     p.set_defaults(func=_cmd_init)
+
+    p = sub.add_parser("pull", help="build a twin of a cell from its record in a battery database")
+    p.add_argument("iri", help="IRI of a cell or a cell specification")
+    p.add_argument(
+        "--parameters",
+        action="append",
+        metavar="IRI",
+        help="BPX parameter set to bind as a model; may be given more than once",
+    )
+    p.add_argument(
+        "--dataset",
+        action="append",
+        metavar="IRI",
+        help="link this dataset as well as those the cell's record names; may be repeated",
+    )
+    p.add_argument("--label", default=None, help="name of the twin; default: the record's title")
+    p.add_argument("--id", default=None, help="twin identifier (URN/IRI); generated if omitted")
+    p.add_argument("--created-by", default=None)
+    p.add_argument(
+        "--jsonld", action="store_true", help="write JSON-LD (with @context) instead of plain JSON"
+    )
+    p.add_argument("-o", "--out", required=True)
+    p.set_defaults(func=_cmd_pull)
 
     p = sub.add_parser("diff", help="compare two versions of a twin and check the version chain")
     p.add_argument("a")

@@ -26,7 +26,9 @@ The core package depends on `pydantic` and `jsonschema`, nothing else. Optional 
 | Extra | Installs | Adds |
 |---|---|---|
 | `battwin[shacl]` | pyshacl | a third, SHACL-based validation layer over the JSON-LD rendering |
-| `battwin[sim]` | PyBaMM | running a twin's equivalent-circuit model as a PyBaMM simulation |
+| `battwin[data]` | pyarrow | reading time series stored as Parquet |
+| `battwin[records]` | battinfo (Python 3.11 or newer) | writing a simulation as BattINFO records |
+| `battwin[sim]` | PyBaMM, bpx | running the BPX or equivalent-circuit model of a twin as a PyBaMM simulation |
 | `battwin[fit]` | PyBOP | fitting a model's parameters against the measured data a twin links |
 | `battwin[dev]` | pytest, ruff, mypy | the development toolchain |
 

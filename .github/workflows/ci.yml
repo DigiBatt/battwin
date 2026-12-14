@@ -8,11 +8,16 @@ on:
 
 jobs:
   quality:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12"]
+        include:
+          - os: windows-latest
+            python-version: "3.12"
+            extras: ",sim,data,records"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,shacl]"
+          pip install -e ".[dev,shacl${{ matrix.extras }}]"
 
       - name: Lint
         run: |
@@ -38,10 +43,10 @@ jobs:
       - name: Test
         run: pytest -q
 
-  # One representative interpreter with the sim and fit extras installed, so
-  # the PyBaMM/PyBOP-dependent side of every skip in test_sim.py and
-  # test_fit.py is exercised, and the combined [sim,fit] pins are proven to
-  # resolve jointly.
+  # One representative interpreter with the sim, fit, data and records extras
+  # installed, so the side of every skip in test_sim.py, test_fit.py and
+  # test_genome.py that needs PyBaMM, PyBOP or battinfo is exercised, and the
+  # combined pins are proven to resolve jointly.
   quality-sim-fit:
     runs-on: ubuntu-latest
     steps:
@@ -53,10 +58,64 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies (with sim and fit extras)
+      - name: Install dependencies (with sim, fit, data and records extras)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,shacl,sim,fit]"
+          pip install -e ".[dev,shacl,sim,fit,data,records]" boto3
+
+      # A package that failed to install would skip its tests and leave the job green.
+      - name: Check that nothing is missing
+        run: python -c "import battinfo, boto3, pyarrow, pybamm, pybop, pyshacl"
 
       - name: Test
         run: pytest -q
+
+  # The wheel that publish.yml would upload, installed as a user would install it.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build
+
+      - name: Install without extras
+        run: |
+          python -m venv plain
+          plain/bin/python -m pip install dist/*.whl
+          plain/bin/battwin --version
+          plain/bin/battwin validate examples/cr2032.twin.json
+          plain/bin/python scripts/check_install.py
+
+      - name: Install with the data and records extras
+        run: |
+          python -m venv extras
+          extras/bin/python -m pip install "$(ls dist/*.whl)[data,records]"
+          extras/bin/python scripts/check_install.py data records
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[docs]"
+
+      - name: Build site
+        run: sphinx-build -W --keep-going -b html docs site

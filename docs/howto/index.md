@@ -7,6 +7,7 @@ Task-oriented recipes. Each guide assumes battwin is installed and gets one spec
 
 validate
 from-battinfo
+exchange-data
 verify-chain
 jsonld
 run-ecm

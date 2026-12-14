@@ -41,6 +41,20 @@ Scaffolds a minimal valid envelope. Options:
 | `--jsonld` | write JSON-LD (with `@context`) instead of plain JSON |
 | `-o, --out` | output path (required) |
 
+### `battwin pull`
+
+```bash
+battwin pull IRI [--parameters IRI] [--dataset IRI] [options] -o FILE
+```
+
+Builds a twin from the record of a cell or a cell specification in a battery database, and links its datasets and parameter sets by IRI ([details](../howto/exchange-data.md)). Needs a network connection and no extra.
+
+| Option | Meaning |
+|---|---|
+| `--parameters IRI` | BPX parameter set to bind as a model; may be repeated |
+| `--dataset IRI` | dataset to link in addition to those the cell's record names; may be repeated |
+| `--label`, `--id`, `--created-by`, `--jsonld`, `-o` | as for `battwin init` |
+
 ### `battwin show`
 
 ```bash
