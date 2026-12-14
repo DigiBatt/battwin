@@ -28,6 +28,8 @@ from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
 
+from ._version import __version__
+
 BTE_VERSION = "0.1.1"
 
 _JSONLD_KEYS = ("@context", "@id", "@type")
@@ -361,15 +363,6 @@ def new_envelope(
         id=twin_id or f"urn:bte:{slug}:{date.today().isoformat()}",
         identity=Identity(label=label),
         specification=Specification(chemistry=chemistry) if chemistry else None,
-        provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{_version()}"),
+        provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{__version__}"),
         version=VersionInfo(timestamp=now),
     )
-
-
-def _version() -> str:
-    try:
-        from importlib.metadata import version
-
-        return version("battwin")
-    except Exception:  # pragma: no cover - metadata absent in odd environments
-        return "0.4.0"

@@ -8,6 +8,7 @@ with estimated state and a content-hash version chain.
 See SPEC.md for the specification and README.md for usage.
 """
 
+from ._version import __version__
 from .battinfo import envelope_from_battinfo, fetch_battinfo_record
 from .envelope import (
     BTE_VERSION,
@@ -40,13 +41,6 @@ from .validate import (
     validate_dict,
     validate_file,
 )
-
-try:
-    from importlib.metadata import version as _pkg_version
-
-    __version__ = _pkg_version("battwin")
-except Exception:  # pragma: no cover
-    __version__ = "0.4.1"
 
 __all__ = [
     "BTE_VERSION",

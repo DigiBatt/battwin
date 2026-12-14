@@ -30,7 +30,9 @@ pip install battwin
 
 Dependencies: `pydantic` and `jsonschema` — nothing else. The optional
 `battwin[shacl]` extra (pyshacl) adds a third, SHACL-based validation layer
-over the JSON-LD rendering.
+over the JSON-LD rendering. Further extras read Parquet files, write
+simulations as records, run models and fit their parameters; they are listed in
+the [documentation](https://digibatt.github.io/battwin/).
 
 ## Quickstart
 
@@ -72,6 +74,20 @@ battwin diff cell.twin.json cell.v2.twin.json   # checks the version chain
 battwin schema                                  # print the packaged JSON Schema
 battwin context                                 # print the packaged JSON-LD context
 ```
+
+A twin can also be built from the IRI of a cell in a registry of BattINFO
+records, together with the datasets measured on it:
+
+```python
+from battwin import load_dataset, pull
+
+twin = pull("https://w3id.org/battinfo/cell/<uid>")
+measured = load_dataset(twin.data[0].uri)  # Parquet files need battwin[data]
+```
+
+The guide [Exchange data with a battery database](https://digibatt.github.io/battwin/howto/exchange-data.html)
+continues from there: run the twin on a measured profile or a virtual test and
+write the result as records of its own.
 
 To build a twin from a cell that already has a record in a battery database, with its datasets and a parameter set linked:
 

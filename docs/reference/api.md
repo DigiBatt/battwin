@@ -63,7 +63,7 @@ The public API is importable from the top-level `battwin` package; the modules b
 
 ## `battwin.genome`: exchange with a battery database
 
-Reading needs no extra; `write_records` needs `battwin[records]`.
+Reading needs no extra, apart from `battwin[data]` for Parquet files. `write_records` needs `battwin[records]`.
 
 ```{eval-rst}
 .. automodule:: battwin.genome

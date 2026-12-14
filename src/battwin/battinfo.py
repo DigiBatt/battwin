@@ -26,6 +26,7 @@ the specification it names to ``specification.battinfo_record``.
 
 from __future__ import annotations
 
+import http.client
 import json
 import time
 import urllib.error
@@ -34,13 +35,13 @@ from collections.abc import Callable
 from datetime import date, datetime, timezone
 from typing import Any
 
+from ._version import __version__
 from .envelope import (
     Identity,
     Provenance,
     Specification,
     TwinEnvelope,
     VersionInfo,
-    _version,
 )
 
 __all__ = ["envelope_from_battinfo", "fetch_battinfo_record", "record_node"]
@@ -50,6 +51,9 @@ _RETRIES = 4
 _MAX_WAIT_S = 60.0
 #: Answers that mean "ask again later" rather than "no".
 _BUSY = frozenset({429, 502, 503, 504})
+#: What a dropped or timed-out connection raises, and how often it is tried again.
+_DROPPED = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.IncompleteRead)
+_DROPPED_RETRIES = 2
 
 
 def open_url(
@@ -58,31 +62,50 @@ def open_url(
     accept: str | None = None,
     timeout_s: float = _TIMEOUT_S,
     retries: int = _RETRIES,
+    max_bytes: int | None = None,
 ) -> bytes:
     """GET ``url`` and return the body, waiting and asking again while the host is busy.
 
     A 429 or 5xx gateway answer is retried up to ``retries`` times, after the
     ``Retry-After`` delay the host names or else 2, 4, 8 ... seconds (never more
-    than a minute). Every other error propagates on the first answer.
+    than a minute). A connection that drops or times out is tried twice more.
+    Every other error propagates on the first answer. A body of more than
+    ``max_bytes`` raises :class:`OverflowError` and is not read to its end.
     """
     headers = {
         # Some hosts on the redirect chain (w3id.org, CDN fronts) reject
         # the default Python-urllib agent outright with a 403.
-        "User-Agent": f"battwin/{_version()}",
+        "User-Agent": f"battwin/{__version__}",
     }
     if accept:
         headers["Accept"] = accept
     request = urllib.request.Request(url, headers=headers)
-    for attempt in range(retries + 1):
+    busy = dropped = 0
+    while True:
         try:
             with urllib.request.urlopen(request, timeout=timeout_s) as response:
-                body: bytes = response.read()
-                return body
+                stated = str(response.headers.get("Content-Length") or "")
+                length = int(stated) if stated.isdecimal() else None
+                if max_bytes is not None and length is not None and length > max_bytes:
+                    raise OverflowError(f"{url} is larger than {max_bytes} bytes")
+                body: bytes = response.read() if max_bytes is None else response.read(max_bytes + 1)
+                if length is not None and len(body) < length:
+                    # A read with a limit returns a cut-off body without an error.
+                    raise http.client.IncompleteRead(body, length - len(body))
         except urllib.error.HTTPError as exc:
-            if exc.code not in _BUSY or attempt == retries:
+            if exc.code not in _BUSY or busy == retries:
                 raise
-            time.sleep(_wait_seconds(exc.headers.get("Retry-After"), attempt))
-    raise AssertionError("unreachable")  # pragma: no cover
+            time.sleep(_wait_seconds(exc.headers.get("Retry-After"), busy))
+            busy += 1
+        except _DROPPED:
+            if dropped == _DROPPED_RETRIES:
+                raise
+            time.sleep(_wait_seconds(None, dropped))
+            dropped += 1
+        else:
+            if max_bytes is not None and len(body) > max_bytes:
+                raise OverflowError(f"{url} is larger than {max_bytes} bytes")
+            return body
 
 
 def _wait_seconds(retry_after: str | None, attempt: int) -> float:
@@ -190,7 +213,7 @@ def envelope_from_battinfo(
                 {"V": 1.0, "mV": 1e-3},
             ),
         ),
-        provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{_version()}"),
+        provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{__version__}"),
         version=VersionInfo(timestamp=now),
     )
 

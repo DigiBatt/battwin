@@ -8,8 +8,11 @@ I/O -- the record loader and the file download are injected.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import importlib.util
+import io
 import json
+import sys
 import urllib.error
 from dataclasses import replace
 from email.message import Message
@@ -18,6 +21,7 @@ from pathlib import Path
 import pytest
 
 import battwin.battinfo as battinfo_module
+import battwin.genome as genome_module
 from battwin import (
     ModelBinding,
     cli,
@@ -245,6 +249,151 @@ def test_load_dataset_without_a_time_series():
         load_dataset(PHOTO, fetch=_fetch, download=_download)
 
 
+def _with_file(file: str, **details) -> dict:
+    """A dataset record whose only file is ``file``."""
+    return _dataset("Data", "measurement", {"content_url": f"{FILES}/{file}", **details})
+
+
+needs_pyarrow = pytest.mark.skipif(
+    importlib.util.find_spec("pyarrow") is None, reason="Parquet needs battwin[data] (pyarrow)"
+)
+
+
+def _parquet(columns: dict) -> bytes:
+    import pyarrow
+    import pyarrow.parquet
+
+    sink = pyarrow.BufferOutputStream()
+    pyarrow.parquet.write_table(pyarrow.table(columns), sink)
+    return sink.getvalue().to_pybytes()
+
+
+@needs_pyarrow
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ("test_time_second", "voltage_volt", "current_ampere"),
+        ("Test Time / s", "Voltage / V", "Current / A"),
+    ],
+)
+def test_load_dataset_reads_parquet_under_either_style_of_names(labels, tmp_path):
+    time, voltage, current = labels
+    body = _parquet(
+        {time: [0, 10], voltage: [4.1, None], current: [-1.0, -1.0], "Step": ["rest", "rest"]}
+    )
+    record = _with_file("data.bdf.parquet", role="processed")
+    columns = load_dataset(MEASURED, fetch=lambda iri: record, download=lambda url: body)
+    # Whole numbers become floats, gaps become NaN and text columns are left out, as for CSV.
+    assert list(columns) == ["test_time_second", "voltage_volt", "current_ampere"]
+    assert columns["test_time_second"] == [0.0, 10.0]
+    assert columns["voltage_volt"][0] == 4.1 and columns["voltage_volt"][1] != 4.1
+    (tmp_path / "data.parquet").write_bytes(body)
+    assert read_bdf(tmp_path / "data.parquet")["current_ampere"] == [-1.0, -1.0]
+
+
+@needs_pyarrow
+def test_a_parquet_file_without_the_required_columns_is_refused():
+    record = _with_file("data.bdf.parquet", role="processed")
+    body = _parquet({"Frequency / Hz": [1.0]})
+    with pytest.raises(ValueError, match="no numeric column for test_time_second"):
+        load_dataset(MEASURED, fetch=lambda iri: record, download=lambda url: body)
+
+
+@needs_pyarrow
+def test_a_parquet_file_with_too_many_values_is_refused_before_it_is_read(monkeypatch):
+    monkeypatch.setattr(genome_module, "_MAX_LOAD_VALUES", 5)
+    record = _with_file("data.bdf.parquet", role="processed")
+    body = _parquet(
+        {"test_time_second": [0.0, 1.0], "voltage_volt": [4.0, 3.9], "current_ampere": [0.0, 0.0]}
+    )
+    with pytest.raises(ValueError, match="holds 2 rows, too many .*fetch_dataset"):
+        load_dataset(MEASURED, fetch=lambda iri: record, download=lambda url: body)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "test_time_millisecond,voltage_millivolt,current_milliampere",
+        "Test Time / ms,Voltage / mV,Current / mA",
+    ],
+)
+def test_read_bdf_converts_milli_units(header, tmp_path):
+    (tmp_path / "data.csv").write_text(f"{header}\n0,4100,-50\n1500,4099,-50\n")
+    columns = read_bdf(tmp_path / "data.csv")
+    assert columns == {
+        "test_time_second": [0.0, 1.5],
+        "voltage_volt": [4.1, 4.099],
+        "current_ampere": [-0.05, -0.05],
+    }
+
+
+def test_read_bdf_prefers_a_column_already_in_the_bdf_unit(tmp_path):
+    (tmp_path / "data.csv").write_text(
+        "test_time_second,test_time_millisecond,voltage_volt,current_ampere\n1.25,1249,4.1,0\n"
+    )
+    columns = read_bdf(tmp_path / "data.csv")
+    assert columns["test_time_second"] == [1.25]
+    assert columns["test_time_millisecond"] == [1249.0]
+
+
+def test_parquet_without_its_extra_says_what_to_install(monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyarrow", None)
+    record = _with_file("data.bdf.parquet", role="processed")
+
+    def download(url):
+        raise AssertionError("downloaded a file that cannot be read")
+
+    with pytest.raises(ImportError, match=r"battwin\[data\]"):
+        load_dataset(MEASURED, fetch=lambda iri: record, download=download)
+
+
+def test_a_series_inside_a_zip_archive_is_named_as_such():
+    record = _with_file("all.zip", role="processed", name="cell-1.bdf.parquet")
+    with pytest.raises(ValueError, match="cell-1.bdf.parquet is inside a ZIP archive"):
+        load_dataset(MEASURED, fetch=lambda iri: record)
+
+
+def _refused(code: int, body: bytes) -> urllib.error.HTTPError:
+    return urllib.error.HTTPError(f"{FILES}/x", code, "no", Message(), io.BytesIO(body))
+
+
+@pytest.mark.parametrize(
+    ("code", "body", "message"),
+    [
+        (
+            401,
+            b'{"error": "token_required", "available_from": "2030-01-31"}',
+            "opens on 2030-01-31",
+        ),
+        (401, b'{"error": "token_required"}', "not public yet. battwin sends no access tokens"),
+        (403, b'{"error": "invalid_token"}', "not public yet"),
+        (403, b"<html>blocked</html>", r"the host refused the file \(HTTP 403\)"),
+    ],
+)
+def test_a_refused_file_says_why(monkeypatch, tmp_path, code, body, message):
+    record = _with_file("data.bdf.csv", role="processed", access_level="embargoed")
+    _answers(monkeypatch, _refused(code, body), _refused(code, body))
+    with pytest.raises(PermissionError, match=message):
+        load_dataset(MEASURED, fetch=lambda iri: record)
+    with pytest.raises(PermissionError, match=message):
+        fetch_dataset(MEASURED, tmp_path, fetch=lambda iri: record)
+
+
+def test_a_file_whose_embargo_has_ended_is_read_whatever_the_record_says(monkeypatch):
+    record = _with_file("data.bdf.csv", role="processed", access_level="embargoed")
+    _answers(monkeypatch, CSV)
+    assert load_dataset(MEASURED, fetch=lambda iri: record)["voltage_volt"] == [4.1, 4.0]
+
+
+def test_a_file_too_large_to_load_is_left_to_fetch_dataset(monkeypatch, tmp_path):
+    record = _with_file("data.bdf.csv", role="processed")
+    monkeypatch.setattr("battwin.genome._MAX_LOAD_BYTES", len(CSV) - 1)
+    _answers(monkeypatch, CSV, CSV)
+    with pytest.raises(ValueError, match=r"fetch_dataset\(\)"):
+        load_dataset(MEASURED, fetch=lambda iri: record)
+    assert fetch_dataset(MEASURED, tmp_path, fetch=lambda iri: record).read_bytes() == CSV
+
+
 def test_load_parameters_prefers_the_runnable_copy_and_drops_file_metadata():
     assert load_parameters(PARAMETERS, fetch=_fetch, download=_download) == BPX
 
@@ -297,11 +446,12 @@ def test_read_bdf_accepts_a_legacy_code_page(tmp_path):
 
 
 class _Answer:
-    def __init__(self, body: bytes) -> None:
+    def __init__(self, body: bytes, length: int | None = None) -> None:
         self.body = body
+        self.headers = {} if length is None else {"Content-Length": str(length)}
 
-    def read(self) -> bytes:
-        return self.body
+    def read(self, amount: int = -1) -> bytes:
+        return self.body if amount < 0 else self.body[:amount]
 
     def __enter__(self) -> "_Answer":
         return self
@@ -325,7 +475,7 @@ def _answers(monkeypatch, *answers):
         answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        return _Answer(answer)
+        return answer if isinstance(answer, _Answer) else _Answer(answer)
 
     monkeypatch.setattr(battinfo_module.urllib.request, "urlopen", urlopen)
     monkeypatch.setattr(battinfo_module.time, "sleep", waits.append)
@@ -342,6 +492,39 @@ def test_a_wait_is_never_longer_than_a_minute(monkeypatch):
     waits = _answers(monkeypatch, _http_error(429, "86400"), b"{}")
     battinfo_module.fetch_battinfo_record(CELL)
     assert waits == [60.0]
+
+
+@pytest.mark.parametrize(
+    "dropped",
+    [
+        TimeoutError("timed out"),
+        ConnectionResetError("reset"),
+        urllib.error.URLError("no route"),
+        http.client.IncompleteRead(b"{", 9),
+    ],
+)
+def test_a_dropped_connection_is_tried_twice_more(monkeypatch, dropped):
+    waits = _answers(monkeypatch, dropped, dropped, b"{}")
+    assert battinfo_module.fetch_battinfo_record(CELL) == {}
+    assert waits == [2.0, 4.0]
+    _answers(monkeypatch, dropped, dropped, dropped)
+    with pytest.raises(type(dropped)):
+        battinfo_module.fetch_battinfo_record(CELL)
+
+
+def test_a_body_that_was_cut_off_is_fetched_again(monkeypatch):
+    cut = _Answer(CSV[:10], length=len(CSV))
+    waits = _answers(monkeypatch, cut, _Answer(CSV, length=len(CSV)))
+    assert battinfo_module.open_url(FILES, max_bytes=1000) == CSV
+    assert waits == [2.0]
+
+
+def test_a_body_stated_to_be_too_large_is_not_read(monkeypatch):
+    answer = _Answer(b"", length=1001)
+    answer.read = None
+    _answers(monkeypatch, answer)
+    with pytest.raises(OverflowError):
+        battinfo_module.open_url(FILES, max_bytes=1000)
 
 
 def test_other_errors_are_not_retried(monkeypatch):

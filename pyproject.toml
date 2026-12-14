@@ -39,6 +39,8 @@ dev = [
 shacl = ["pyshacl>=0.25"]
 sim = ["pybamm>=25.6,<27", "bpx>=1.1,<2"]
 fit = ["pybop>=26.3,<27", "pybamm>=25.6,<27"]
+# Reading Parquet time series.
+data = ["pyarrow>=15"]
 # Describing simulations as BattINFO records on disk. battinfo needs Python 3.11; reading
 # from a registry needs no extra.
 records = ["battinfo>=0.8.2,<0.9; python_version >= '3.11'"]
@@ -74,7 +76,7 @@ testpaths = ["tests"]
 [[tool.mypy.overrides]]
 # Optional runtime dependencies of the extras: not installed in the base dev
 # environment, and untyped anyway.
-module = ["battinfo.*", "numpy.*", "pybamm.*", "pybop.*", "pyshacl.*", "rdflib.*"]
+module = ["battinfo.*", "numpy.*", "pyarrow.*", "pybamm.*", "pybop.*", "pyshacl.*", "rdflib.*"]
 ignore_missing_imports = true
 
 [tool.ruff]

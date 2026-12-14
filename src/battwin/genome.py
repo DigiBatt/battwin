@@ -12,7 +12,8 @@ as the Battery Genome. This module is the access interface in both directions:
   record about the same cell, together with the twin and the profile that
   produced it, in a folder on this machine.
 
-Reading needs the standard library only and no account. Writing records needs
+Reading needs the standard library only and no account, and ``pyarrow``
+(``pip install "battwin[data]"``) for Parquet files. Writing records needs
 the ``battinfo`` package (``pip install "battwin[records]"``), which builds and
 validates them. Nothing here uploads, submits or handles a key: sending a folder
 to a registry is a separate step, done with ``battinfo`` by someone who holds a
@@ -27,6 +28,7 @@ import io
 import json
 import math
 import re
+import urllib.error
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -61,6 +63,12 @@ _BDF_ROLES = ("processed", "bdf")
 #: Roles that never hold a time series.
 _OTHER_ROLES = frozenset({"plot_static", "plot_data", "metadata", "report"})
 
+#: The most :func:`load_dataset` reads into memory. A list of Python numbers takes
+#: several times the size of its file.
+_MAX_LOAD_BYTES = 200 * 1024 * 1024
+#: The same limit for Parquet, which can pack a file of that size into a few MB.
+_MAX_LOAD_VALUES = 50_000_000
+
 #: BDF preferred labels ("Test Time / s") -> the machine-readable names used here.
 _BDF_LABELS = {
     "test time / s": "test_time_second",
@@ -73,6 +81,16 @@ _BDF_LABELS = {
     "ambient temperature / degc": "ambient_temperature_celsius",
     "surface temperature / degc": "surface_temperature_celsius",
     "surface temperature t1 / degc": "surface_temperature_celsius",
+}
+
+#: Endings of columns given in thousandths of the BDF unit -> the BDF ending.
+_MILLI_UNITS = {
+    "_millisecond": "_second",
+    "_ms": "_second",
+    "_millivolt": "_volt",
+    "_mv": "_volt",
+    "_milliampere": "_ampere",
+    "_ma": "_ampere",
 }
 
 
@@ -294,11 +312,55 @@ def _parameter_file(files: Iterable[DataFile]) -> DataFile | None:
     return bpx[0] if bpx else None
 
 
-def _checked(file: DataFile, download: Download | None) -> bytes:
-    body = (download or open_url)(file.url)
+def _checked(file: DataFile, download: Download | None, max_bytes: int | None = None) -> bytes:
+    try:
+        body = download(file.url) if download else open_url(file.url, max_bytes=max_bytes)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (401, 403):
+            raise
+        raise PermissionError(_refusal(file.url, exc)) from exc
+    except OverflowError as exc:
+        raise ValueError(
+            f"{file.url}: the file is larger than {_MAX_LOAD_BYTES // 1024**2} MB, too large to load "
+            "at once; save it with fetch_dataset() and read the part you need"
+        ) from exc
     if file.sha256 and hashlib.sha256(body).hexdigest() != file.sha256.lower():
         raise ValueError(f"{file.url}: the file does not match the SHA-256 in its record")
     return body
+
+
+def _refusal(url: str, exc: urllib.error.HTTPError) -> str:
+    """Why a host would not give a file, in its own words when it has any."""
+    try:
+        answer = json.loads(exc.read(1 << 16))
+    except (ValueError, OSError):
+        answer = None
+    if not isinstance(answer, dict) or answer.get("error") not in (
+        "token_required",
+        "invalid_token",
+    ):
+        return f"{url}: the host refused the file (HTTP {exc.code})"
+    until = answer.get("available_from")
+    return (
+        f"{url}: the file is not public yet"
+        + (f", it opens on {until}" if isinstance(until, str) else "")
+        + ". battwin sends no access tokens; if you have one, pass a download function that uses it"
+    )
+
+
+def _series_file(iri: str, fetch: Fetch | None) -> DataFile:
+    """The BDF file of dataset ``iri``, or an error that says why there is none to read."""
+    files = data_files(iri, fetch=fetch)
+    file = _time_series(files)
+    if file is not None:
+        return file
+    for other in files:
+        if other.role in _BDF_ROLES and _path_of(other).endswith(".zip"):
+            raise ValueError(
+                f"{iri}: the time series {other.name} is inside a ZIP archive, which is not opened "
+                f"here: {other.url}"
+            )
+    raise ValueError(f"{iri}: the dataset has no BDF time series")
 
 
 def fetch_dataset(
@@ -309,9 +371,7 @@ def fetch_dataset(
     download: Download | None = None,
 ) -> Path:
     """Save the BDF file of dataset ``iri`` in the folder ``dest`` and return its path."""
-    file = _time_series(data_files(iri, fetch=fetch))
-    if file is None:
-        raise ValueError(f"{iri}: the dataset has no BDF time series")
+    file = _series_file(iri, fetch)
     folder = Path(dest)
     folder.mkdir(parents=True, exist_ok=True)
     path = file.url.split("?")[0].removesuffix("/content")
@@ -323,16 +383,16 @@ def fetch_dataset(
 def load_dataset(
     iri: str, *, fetch: Fetch | None = None, download: Download | None = None
 ) -> dict[str, list[float]]:
-    """The time series of dataset ``iri`` as columns under their BDF names."""
-    file = _time_series(data_files(iri, fetch=fetch))
-    if file is None:
-        raise ValueError(f"{iri}: the dataset has no BDF time series")
-    if not _path_of(file).endswith((".csv", ".bdf")):
-        raise ValueError(
-            f"{file.url}: only CSV files are read here; use fetch_dataset() and open the "
-            "file with a Parquet reader"
-        )
-    return _parse_bdf(_checked(file, download))
+    """The time series of dataset ``iri`` as columns under their BDF names.
+
+    Reads CSV files, and Parquet files with ``battwin[data]``, as
+    :func:`read_bdf` does. Files above 200 MB or 50 million values are left to
+    :func:`fetch_dataset`.
+    """
+    file = _series_file(iri, fetch)
+    if _path_of(file).endswith(".parquet"):
+        _require_pyarrow()  # before the download rather than after it
+    return _parse_bdf(_checked(file, download, _MAX_LOAD_BYTES))
 
 
 def load_parameters(
@@ -356,15 +416,63 @@ def load_parameters(
 
 
 def read_bdf(path: str | Path) -> dict[str, list[float]]:
-    """Read a BDF CSV file as columns under their machine-readable BDF names.
+    """Read a BDF file, CSV or Parquet, as columns under their machine-readable BDF names.
 
     Columns that hold anything but numbers are left out, so instrument text
-    (step labels, states) does not get in the way of the numeric ones.
+    (step labels, states) does not get in the way of the numeric ones. Columns
+    in milliseconds, millivolts or milliamperes are converted to the BDF unit.
     """
     return _parse_bdf(Path(path).read_bytes())
 
 
 def _parse_bdf(body: bytes) -> dict[str, list[float]]:
+    columns = _parquet_columns(body) if body[:4] == b"PAR1" else _csv_columns(body)
+    columns = _in_bdf_units(columns)
+    missing = [
+        n for n in ("test_time_second", "voltage_volt", "current_ampere") if n not in columns
+    ]
+    if missing:
+        raise ValueError(f"not a BDF time series: no numeric column for {', '.join(missing)}")
+    return columns
+
+
+def _in_bdf_units(columns: dict[str, list[float]]) -> dict[str, list[float]]:
+    """``columns`` with those in milli-units converted, unless the BDF unit is there too."""
+    converted: dict[str, list[float]] = {}
+    for name, values in columns.items():
+        for ending, unit in _MILLI_UNITS.items():
+            target = name.removesuffix(ending) + unit
+            if name.endswith(ending) and target not in columns:
+                name, values = target, [value / 1000 for value in values]
+                break
+        converted[name] = values
+    return converted
+
+
+def _parquet_columns(body: bytes) -> dict[str, list[float]]:
+    pa, pc, pq = _require_pyarrow()
+    file = pq.ParquetFile(pa.BufferReader(body))
+    numeric = [
+        item.name
+        for item in file.schema_arrow
+        if pa.types.is_integer(item.type)
+        or pa.types.is_floating(item.type)
+        or pa.types.is_decimal(item.type)
+    ]
+    if len(numeric) * file.metadata.num_rows > _MAX_LOAD_VALUES:
+        raise ValueError(
+            f"the Parquet file holds {file.metadata.num_rows:,} rows, too many to load at once; "
+            "save it with fetch_dataset() and read the columns you need with pyarrow"
+        )
+    table = file.read(columns=numeric)
+    columns: dict[str, list[float]] = {}
+    for label in numeric:
+        values = pc.fill_null(table[label].cast(pa.float64()), float("nan"))
+        columns.setdefault(_bdf_name(label), values.to_pylist())
+    return columns
+
+
+def _csv_columns(body: bytes) -> dict[str, list[float]]:
     try:
         text = body.decode("utf-8-sig")
     except UnicodeDecodeError:  # instrument exports that write "°C" in a legacy code page
@@ -387,11 +495,6 @@ def _parse_bdf(body: bytes) -> dict[str, list[float]]:
         except ValueError:
             continue
         columns.setdefault(name, numbers)
-    missing = [
-        n for n in ("test_time_second", "voltage_volt", "current_ampere") if n not in columns
-    ]
-    if missing:
-        raise ValueError(f"not a BDF time series: no numeric column for {', '.join(missing)}")
     return columns
 
 
@@ -655,3 +758,15 @@ def _require_battinfo() -> tuple[Any, Callable[[str], str], Callable[[str], str]
             "(Python 3.11 or newer)"
         ) from exc
     return battinfo, seed_iri, stable_uid
+
+
+def _require_pyarrow() -> tuple[Any, Any, Any]:
+    try:
+        import pyarrow
+        import pyarrow.compute
+        import pyarrow.parquet
+    except ImportError as exc:
+        raise ImportError(
+            'reading a Parquet file needs the data extra: pip install "battwin[data]"'
+        ) from exc
+    return pyarrow, pyarrow.compute, pyarrow.parquet

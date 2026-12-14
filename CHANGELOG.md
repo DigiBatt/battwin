@@ -9,7 +9,9 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 ### Added
 
 - `battwin.pull` and `battwin pull`: build a twin from the IRI of a cell in a registry of BattINFO records. Links the cell, its specification, its datasets and any BPX parameter sets by IRI. Standard library only.
-- `battwin.load_dataset`, `fetch_dataset` and `load_parameters`: fetch the BDF time series or BPX document behind a record IRI, checked against the SHA-256 in the record. `read_bdf` and `write_bdf` read and write BDF CSV files.
+- `battwin.load_dataset`, `fetch_dataset` and `load_parameters`: fetch the BDF time series or BPX document behind a record IRI, checked against the SHA-256 in the record. Data under embargo, time series inside ZIP archives and files too large to load are refused with the reason.
+- `battwin.read_bdf` and `write_bdf`: read BDF files as CSV or Parquet and write them as CSV. Columns in milliseconds, millivolts or milliamperes are converted.
+- `battwin[data]`: installs `pyarrow`, needed for Parquet.
 - `battwin.sim.simulate`: run a twin's BPX or ECM-PS binding on PyBaMM experiment steps or on a recorded current profile. `battwin.sim.steps_from_bmgen` translates a bmgen program (JSON) into experiment steps.
 - `battwin.write_records` (`battwin[records]`, Python 3.11 or newer): describe a simulation as a test record and a dataset record about the twin's cell, in a folder of its own with the time series, the twin and the run settings. Nothing is uploaded or submitted.
 - `SimulationResult` states whether the run was `completed`, the `mesh`, the SHA-256 of the parameters and the twin it started from. `simulate` accepts profiles that repeat a time at a step boundary.
@@ -23,7 +25,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 ### Fixed
 
 - `envelope_from_battinfo` reads records served inside a JSON-LD `@graph`, the `cell_spec` and `properties` blocks, and quantities given as value and unit. Twins made from such records had no identity or specification facts.
-- Requests answered with HTTP 429, 502, 503 or 504 are retried, honouring `Retry-After` up to one minute.
+- Requests answered with HTTP 429, 502, 503 or 504 are retried, honouring `Retry-After` up to one minute. Dropped connections and timeouts are retried twice, and an answer that was cut off is an error.
 
 ## [0.4.1] - 2026-08-13
 

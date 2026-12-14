@@ -2,7 +2,7 @@
 
 A twin can be built from the records of a linked battery database such as the [Battery Genome](https://www.battery-genome.org), run on profiles from several sources, and its results written as records of their own. This page goes through the steps. Every `<uid>` stands for the identifier of a record.
 
-Reading works with a plain `pip install battwin` and needs no account. Simulating needs `battwin[sim]`, and writing records needs `battwin[records]` on Python 3.11 or newer. battwin never submits anything and never asks for a key.
+Reading works with a plain `pip install battwin` and needs no account, except that time series stored as Parquet need `pip install "battwin[data]"`. Simulating needs `battwin[sim]`, and writing records needs `battwin[records]` on Python 3.11 or newer. battwin never submits anything and never asks for a key.
 
 ## Pull a twin
 
@@ -42,7 +42,21 @@ measured = load_dataset(twin.data[0].uri)        # {"test_time_second": [...], "
 bpx = load_parameters(twin.models[0].source)     # the BPX document
 ```
 
-Files are checked against the SHA-256 in their record when it states one. `fetch_dataset(iri, folder)` saves the file instead, which is the way to get at Parquet files. A busy registry is asked again a few times before the call gives up.
+`load_dataset` reads CSV and Parquet, and keeps the numeric columns. Most registries store time series as Parquet. Files are checked against the SHA-256 in their record when it states one. A busy registry and a dropped connection are tried again a few times before the call gives up.
+
+`fetch_dataset(iri, folder)` saves the file instead of loading it. Use it for long series, since `load_dataset` stops at 200 MB or 50 million values, and open the saved file with a tool that reads only the columns you need.
+
+Not every dataset can be loaded, and the error says why:
+
+| Message | Meaning |
+|---|---|
+| the file is not public yet | The data is under embargo. When the host gives the date it opens, the message repeats it. |
+| is inside a ZIP archive | The time series is packed together with other files. Download the archive from the link in the message. |
+| the dataset has no BDF time series | The record lists no time series, for example because it holds impedance data only. |
+| not a BDF time series | The file lacks a numeric column for time, voltage or current. |
+| does not match the SHA-256 in its record | The file differs from the one that was registered. Do not use it, and tell the publisher. |
+
+battwin sends no access tokens. If you were given one for data under embargo, pass your own `download` function, which takes a URL and returns the bytes.
 
 ## Run it
 
