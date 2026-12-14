@@ -35,6 +35,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ._version import __version__
 from .battinfo import (
     _product_block,
     envelope_from_battinfo,
@@ -605,6 +606,7 @@ def write_records(
 
     source = _http(result.parameters)
     run = {
+        "tool": f"battwin/{__version__}",
         "model": result.model,
         "software": result.software,
         # A path says something about this machine and nothing to a reader elsewhere.
@@ -620,7 +622,7 @@ def write_records(
     # The "1" counts the revisions of this list of facts. Changing the list without
     # changing the number would give an unchanged run another identifier.
     facts: dict[str, Any] = {**run, "cell": seed_iri(cell_iri), "kind": kind, "name": name}
-    del facts["completed"]
+    del facts["completed"], facts["tool"]
     # The type of the model and the content of its parameters say what ran. The name of the
     # parameter set does not: correcting a title must not make another run of it.
     if result.model_type and result.parameters_hash:
@@ -633,7 +635,10 @@ def write_records(
     facts["profile"] = profile
     facts |= {name: plain(facts[name]) for name in ("initial_soc", "ambient_celsius", "period_s")}
     # Both forms of a record's IRI name the same parameter set.
-    facts["parameters"] = [seed_iri(source)] if source else []
+    if source:
+        facts["parameters"] = [seed_iri(source)]
+    elif result.parameters_hash:
+        facts["parameters"] = []  # the hash says which, wherever the file was
     seed = "battwin-run:1:" + json.dumps(
         facts, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     )

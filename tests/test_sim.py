@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 
 import pytest
 
@@ -471,7 +472,7 @@ def test_a_slow_step_of_a_bmgen_program_gets_enough_time():
         return {"instructions": [{"sequence": [step]}]}
 
     slow = steps_from_bmgen(program(0.05), nominal_capacity_ah=4.0)
-    assert slow == ["Discharge at 0.2 A for 40 hours or until 3.1 V"]
+    assert slow == ["Discharge at 0.2 A for 200 hours or until 3.1 V"]
     fast = steps_from_bmgen(program(0.2), nominal_capacity_ah=4.0)
     assert fast == ["Discharge at 0.8 A until 3.1 V"]
 
@@ -487,7 +488,7 @@ def test_skipped_steps_at_the_end_leave_a_run_completed():
 
 @needs_pybamm
 def test_a_run_without_a_single_step_is_refused():
-    with pytest.raises(ValueError, match="none of the steps could start"):
+    with pytest.raises(ValueError, match="none of the steps gave a result"):
         _bpx(["Charge at 1 A until 4.2 V", "Hold at 4.2 V until 0.05 A"])
 
 
@@ -517,24 +518,64 @@ def test_a_recorded_profile_on_a_full_cell_says_what_to_check():
 
 
 @pytest.mark.parametrize(
-    ("step", "expected"),
+    ("step", "wide"),
     [
-        ("Hold at 4.2 V until 0.05 A", True),
-        ("hold at 4200 mV for 1 hour", True),
-        ("Hold at 4.25V until 0.05 A", False),
-        ("Hold at 2.4 V for 1 hour", False),
-        ("Charge at 1C until 4.2 V", False),
+        ("Hold at 4.2 V until 0.05 A", [True, True, True]),
+        ("hold at 4200 mV for 1 hour", [True, True, True]),
+        ("Hold at 4.25V until 0.05 A", [False, False, False]),
+        ("Hold at 2.4 V for 1 hour", [False, False, False]),
+        ("Charge at 1C until 4.2 V", [False, False, True]),
+        ("Charge at 1 A for 2 hours or until 4.2 V", [False, False, True]),
+        ("Charge at 1C until 4.4 V", [False, False, False]),
+        ("Charge at 1C for 1 hour", [False, False, False]),
     ],
 )
-def test_only_holds_within_the_limits_may_drift(step, expected):
-    assert sim_module._holds_within(step, 2.5, 4.2) is expected
+def test_where_the_solver_is_at_the_voltage_asked_for_it_gets_more_room(step, wide):
+    slack = sim_module._slack(["Rest for 1 minute", step], [1.0, 2.0, 2.0, 2.0], 2.5, 4.2)
+    assert slack == [1e-3, *(50e-3 if room else 1e-3 for room in wide)]
 
 
 def test_the_result_ends_at_the_first_sample_outside_the_limits():
     voltage = [4.0, 4.2005, 4.21, 4.1, 2.0]
     assert sim_module._within_limits(voltage, 2.5, 4.2) == 2
-    assert sim_module._within_limits(voltage, 2.5, 4.2, [False, False, True, False, False]) == 4
+    assert sim_module._within_limits(voltage, 2.5, 4.2, [1e-3, 1e-3, 50e-3, 1e-3, 1e-3]) == 4
+    assert sim_module._within_limits([4.0, 4.26], 2.5, 4.2, [1e-3, 50e-3]) == 1
     assert sim_module._within_limits(voltage[:2], 2.5, 4.2) == 2
+
+
+@needs_pybamm
+def test_a_hold_that_runs_away_ends_the_run():
+    steps = ["Charge at 2.6C until 4.2 V", "Hold at 4.2 V until 0.1 A", "Rest for 10 minutes"]
+    result = _bpx(steps, initial_soc=0.15)
+    assert max(result.columns["voltage_volt"]) <= 4.25
+    # PyBaMM 26.5 gives up here, and 26.12 returns a voltage that climbs far beyond the limit.
+    if result.columns["step_index"][-1] < 3:
+        assert result.completed is False
+        assert re.search("left the limits of the cell|solver failed", result.warnings[-1])
+
+
+@needs_pybamm
+def test_a_skipped_step_after_the_end_of_the_result_is_not_named():
+    steps = ["Discharge at 1C until 2.2 V", "Discharge at 1C until 2.6 V", "Rest for 1 minute"]
+    result = _bpx(steps)
+    assert result.completed is False
+    assert not any("Skipped" in warning for warning in result.warnings)
+
+
+@needs_pybamm
+def test_the_hash_of_the_parameters_ignores_what_describes_them():
+    corrected = json.loads(json.dumps(ECM_PS))
+    corrected["Header"] |= {"Title": "A better title", "References": ["A reference"]}
+    changed = json.loads(json.dumps(ECM_PS))
+    changed["Parameterisation"]["Cell"]["Nominal cell capacity [A.h]"] *= 1.01
+    first, same, other = (
+        simulate(_twin(ModelBinding(kind="custom", name="ecm", inline=d)), ["Rest for 1 minute"])
+        for d in (ECM_PS, corrected, changed)
+    )
+    assert first.parameters_hash == same.parameters_hash != other.parameters_hash
+    hashed = sim_module._parameters_hash
+    document = {"Header": {"Model": "DFN"}, "Parameterisation": {}}
+    assert hashed(document) != hashed({**document, "Header": {"Model": "SPM"}})
 
 
 def test_equal_content_has_one_text():

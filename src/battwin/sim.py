@@ -329,8 +329,9 @@ class SimulationResult:
     completed: bool = True
     #: Mesh points of a physics-based model; ``None`` for an equivalent circuit.
     mesh: dict[str, int] | None = None
-    #: SHA-256 of the parameter document as it was run, in canonical JSON. It is not the
-    #: checksum of the file, which may hold metadata and other whitespace.
+    #: SHA-256 of what the parameter document says about the model: the model type in its
+    #: header and its ``Parameterisation``, in canonical JSON. A corrected title or reference
+    #: does not change it. It is not the checksum of the file.
     parameters_hash: str | None = None
     #: What was solved: ``"DFN"``, ``"SPMe"``, ``"SPM"`` or ``"Thevenin"``. ``model`` adds the
     #: name of the parameter set, which may change while the model stays the same.
@@ -419,11 +420,13 @@ def simulate(
         solution = pybamm.Simulation(pybamm_model, **settings).solve(
             callbacks=_callbacks(pybamm, ran), **solve_options
         )
-        if not ran.numbers:
-            raise ValueError(
-                "none of the steps could start, because their end conditions are already met; "
-                "check initial_soc"
+        if not ran.numbers or isinstance(solution, pybamm.EmptySolution):
+            reason = (
+                f"step {ran.stopped[0]} failed: {ran.stopped[1]}"
+                if ran.stopped
+                else "their end conditions are already met"
             )
+            raise ValueError(f"none of the steps gave a result, {reason}; check initial_soc")
         ended = str(solution.termination)
         if ran.stopped is None and not (
             ended == "final time"
@@ -435,13 +438,6 @@ def simulate(
             stopped = (
                 f"The run stopped at {float(solution['Time [s]'].entries[-1]):.0f} s, in step "
                 f"{ran.stopped[0]} of {len(steps)}: {ran.stopped[1]}."
-            )
-        reached_step = ran.stopped[0] if ran.stopped else len(steps) + 1
-        skipped = [n for n in range(1, reached_step) if n not in ran.numbers]
-        if skipped:
-            warnings.append(
-                f"Skipped, because their end condition was already met: step "
-                f"{', '.join(map(str, skipped))} of {len(steps)}."
             )
     else:
         assert current is not None
@@ -484,8 +480,8 @@ def simulate(
     lower = float(limits["Lower voltage cut-off [V]"])
     upper = float(limits["Upper voltage cut-off [V]"])
     numbers = columns.get("step_index", [])
-    held = {n for n, step in enumerate(steps or [], 1) if _holds_within(step, lower, upper)}
-    kept = _within_limits(columns["voltage_volt"], lower, upper, [n in held for n in numbers])
+    slack = _slack(steps or [], numbers, lower, upper)
+    kept = _within_limits(columns["voltage_volt"], lower, upper, slack)
     if kept < len(columns["voltage_volt"]):
         if kept == 0:
             raise ValueError(
@@ -498,14 +494,31 @@ def simulate(
             f"{columns['test_time_second'][kept - 1]:.0f} s{where}, and the result ends there."
         )
         columns = {name: values[:kept] for name, values in columns.items()}
-    drift = max(
-        (max(v - upper, lower - v) for v, n in zip(columns["voltage_volt"], numbers) if n in held),
-        default=0.0,
-    )
-    if drift > 5e-3:
-        warnings.append(
-            f"The solver let a held voltage drift {drift * 1e3:.0f} mV beyond the limits of the cell."
+    if steps is not None:
+        # Which steps are missing, up to where the result ends.
+        if kept < len(numbers):
+            end = int(numbers[kept - 1])
+        else:
+            end = ran.stopped[0] if ran.stopped else len(steps) + 1
+        if skipped := [n for n in range(1, end) if n not in ran.numbers]:
+            warnings.append(
+                f"Skipped, because their end condition was already met: step "
+                f"{', '.join(map(str, skipped))} of {len(steps)}."
+            )
+        targets = {n: _asked_voltage(_HOLD, step) for n, step in enumerate(steps, 1)}
+        drift = max(
+            (
+                abs(value - target)
+                for value, n in zip(columns["voltage_volt"], numbers)
+                if (target := targets[int(n)]) is not None
+            ),
+            default=0.0,
         )
+        if drift > 5e-3:
+            warnings.append(
+                f"The solver let a held voltage drift by up to {drift * 1e3:.0f} mV, so the "
+                "current of that step is not reliable."
+            )
     if stopped:
         warnings.append(stopped)
     for warning in warnings:
@@ -523,9 +536,7 @@ def simulate(
         warnings=warnings,
         completed=stopped is None,
         mesh=points,
-        parameters_hash=hashlib.sha256(
-            json.dumps(plain(document), sort_keys=True, separators=(",", ":")).encode("utf-8")
-        ).hexdigest(),
+        parameters_hash=_parameters_hash(document),
         twin=twin,
     )
 
@@ -704,27 +715,60 @@ def _callbacks(pybamm: Any, ran: _StepsRun) -> Any:
     return Recorder()
 
 
-def _holds_within(step: str, lower: float, upper: float) -> bool:
-    """Whether ``step`` holds a voltage that lies within the limits.
+def _parameters_hash(document: Mapping[str, Any]) -> str:
+    content = {
+        "Model": (document.get("Header") or {}).get("Model"),
+        "Parameterisation": document["Parameterisation"],
+    }
+    text = json.dumps(plain(content), sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
-    The solver lets such a voltage drift by some millivolts at high rates. That is its
-    tolerance and not the cell leaving its limits.
-    """
-    held = re.match(r"\s*hold at ([0-9.]+) *(mv|v)\b", step, re.IGNORECASE)
-    if held is None:
-        return False
-    value = float(held[1]) * (1e-3 if held[2].lower() == "mv" else 1.0)
-    return lower - 1e-3 <= value <= upper + 1e-3
+
+_HOLD = re.compile(r"\s*hold at ([0-9.]+) *(mv|v)\b", re.IGNORECASE)
+_UNTIL = re.compile(r".*\buntil ([0-9.]+) *(mv|v)\b", re.IGNORECASE)
+
+#: How far a sample may lie outside the limits of the cell [V]: in general, and where the
+#: solver is at the voltage a step asks for and that voltage is within the limits. At high
+#: rates it holds and finds such a voltage to some ten millivolts only.
+_TOLERANCE, _TOLERANCE_AT_TARGET = 1e-3, 50e-3
+
+
+def _asked_voltage(pattern: re.Pattern[str], step: str) -> float | None:
+    found = pattern.match(step)
+    if found is None:
+        return None
+    return float(found[1]) * (1e-3 if found[2].lower() == "mv" else 1.0)
+
+
+def _slack(
+    steps: Sequence[str], numbers: Sequence[float], lower: float, upper: float
+) -> list[float]:
+    """The tolerance of every sample: wider during a hold and at the end a step asks for."""
+
+    def within(pattern: re.Pattern[str]) -> set[int]:
+        asked = {n: _asked_voltage(pattern, step) for n, step in enumerate(steps, 1)}
+        return {
+            n
+            for n, value in asked.items()
+            if value is not None and lower - _TOLERANCE <= value <= upper + _TOLERANCE
+        }
+
+    held, ending = within(_HOLD), within(_UNTIL)
+    slack = []
+    for index, number in enumerate(numbers):
+        last = index + 1 == len(numbers) or numbers[index + 1] != number
+        at_target = number in held or (last and number in ending)
+        slack.append(_TOLERANCE_AT_TARGET if at_target else _TOLERANCE)
+    return slack
 
 
 def _within_limits(
-    voltage: Sequence[float], lower: float, upper: float, held: Sequence[bool] = ()
+    voltage: Sequence[float], lower: float, upper: float, slack: Sequence[float] = ()
 ) -> int:
-    """How many samples come before the voltage leaves the limits; 1 mV is solver tolerance."""
+    """How many samples come before the voltage leaves the limits."""
     for index, value in enumerate(voltage):
-        if held and held[index]:
-            continue
-        if not lower - 1e-3 <= value <= upper + 1e-3:
+        allowed = slack[index] if slack else _TOLERANCE
+        if not lower - allowed <= value <= upper + allowed:
             return index
     return len(voltage)
 
@@ -778,10 +822,10 @@ def _bmgen_step(item: Mapping[str, Any], capacity: float) -> str:
         if kind == "ElectricCurrent" and (end, end_unit) == ("Voltage", "Volt"):
             load = ampere(value, unit)
             verb = "Discharge" if load > 0 else "Charge"
-            # PyBaMM ends a step that names no duration after 24 hours. Twice the time the
-            # whole capacity takes is never reached.
-            hours = 2 * capacity / abs(load) if load else 0.0
-            lasting = f" for {math.ceil(hours)} hours or" if hours > 24 else ""
+            # PyBaMM ends a step that names no duration after 24 hours. Steps that may need
+            # longer get ten times what the whole capacity takes, so that the voltage ends them.
+            hours = capacity / abs(load) if load else 0.0
+            lasting = f" for {math.ceil(10 * hours)} hours or" if hours > 12 else ""
             return f"{verb} at {abs(load):g} A{lasting} until {limit:g} V"
         if kind == "Voltage" and unit == "Volt" and end == "ElectricCurrent":
             return f"Hold at {value:g} V until {abs(ampere(limit, str(end_unit))):g} A"

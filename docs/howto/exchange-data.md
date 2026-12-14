@@ -82,13 +82,13 @@ result = simulate(twin, measured, initial_soc=0.5, profile_source="https://w3id.
 
 `result.completed` is false when the run did not get through its profile. The reason is the last of the warnings. These are the usual ones:
 
-- The voltage left the limits of the cell in the parameter set. The result ends there, whatever the steps ask for.
+- The voltage left the limits of the cell in the parameter set. The result ends there, whatever the steps ask for. Where a step holds or ends at a limit, the solver gets 50 mV of room, and a warning says when it drifts by more than 5 mV.
 - A step took longer than 24 hours without naming a duration, which is where PyBaMM stops. Write `"Discharge at 0.1 A for 100 hours or until 2.5 V"`. `steps_from_bmgen` does this for slow steps.
-- The solver failed.
+- The solver failed. When that happens in the first step or with a recorded current, there is no result and the call raises an error.
 
 A step whose end condition is already met is skipped, as on a cycler. Such a run is completed, `warnings` names the steps, and `step_index` keeps the numbers of the steps that ran.
 
-A recorded current is followed until the simulated voltage reaches a limit. A measured charge with a constant-voltage phase at the limit therefore often ends there, because the model is a few millivolts off.
+A recorded current is followed until the simulated voltage reaches a limit. A measured charge with a constant-voltage phase at the limit therefore often ends there, because the model is a few millivolts off. A recording that begins with a rest on a full cell needs `initial_soc=0.9999`, so that the cell does not start at its limit.
 
 A BPX set runs isothermally at `ambient_celsius`. A step that `steps_from_bmgen` cannot translate raises an error, so a virtual test never quietly differs from the physical one.
 

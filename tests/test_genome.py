@@ -24,6 +24,7 @@ import battwin.battinfo as battinfo_module
 import battwin.genome as genome_module
 from battwin import (
     ModelBinding,
+    __version__,
     cli,
     fetch_dataset,
     load_dataset,
@@ -685,6 +686,7 @@ def test_a_run_is_written_as_valid_records_and_linked(tmp_path):
     assert read_bdf(series) == RESULT.columns
     assert json.loads(envelope.read_text("utf-8")) == twin.to_dict()
     assert json.loads(run.read_text("utf-8")) == {
+        "tool": f"battwin/{__version__}",
         "model": "Example parameter set (DFN)",
         "software": "PyBaMM 0.0",
         "parameters": PARAMETERS,
@@ -820,13 +822,23 @@ def test_a_whole_number_and_both_forms_of_an_iri_name_the_same_run(tmp_path):
         {"ambient_celsius": 25},
         {"period_s": 10},
         {"mesh": {"x_n": 20.0}},
-        {"parameters": "C:/somewhere/else/set.bpx.json"},
+        {"parameters": "C:/somewhere/else/renamed.bpx.json"},
     ],
 )
 def test_what_does_not_change_a_run_does_not_change_its_identifiers(tmp_path, change):
     start = replace(RESULT, parameters="/a/set.bpx.json") if "parameters" in change else RESULT
     first, second = _write(tmp_path / "a", start), _write(tmp_path / "b", replace(start, **change))
     assert first.dataset_iri == second.dataset_iri
+
+
+@needs_battinfo
+def test_without_a_hash_the_name_of_the_parameter_file_tells_runs_apart(tmp_path):
+    start = replace(RESULT, parameters="/a/one.json", parameters_hash=None)
+    first, second = (
+        _write(tmp_path / "a", start),
+        _write(tmp_path / "b", replace(start, parameters="/a/two.json")),
+    )
+    assert first.dataset_iri != second.dataset_iri
 
 
 @needs_battinfo
