@@ -6,6 +6,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-15
+
 ### Added
 
 - `battwin.pull` and `battwin pull`: build a twin from the IRI of a cell in a registry of BattINFO records. Links the cell, its specification, its datasets and any BPX parameter sets by IRI. Standard library only.
