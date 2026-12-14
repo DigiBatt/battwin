@@ -220,16 +220,44 @@ def test_simulate_says_when_a_profile_was_cut_short():
 
 @needs_pybamm
 def test_simulate_accepts_its_own_output_as_a_profile(tmp_path):
-    # A step boundary has two rows, which share one time once written with nine digits.
+    # Through a file and back, with the two rows of each step boundary.
     steps = ["Discharge at 1C for 10 minutes", "Rest for 5 minutes"]
     twin = _twin(ECM_BINDING)
     result = simulate(twin, steps)
     assert result.completed is True
     assert result.twin is twin
     written = read_bdf(write_bdf(result.columns, tmp_path / "run.bdf.csv"))
+    assert written == result.columns
     repeated = simulate(_twin(ECM_BINDING), written)
-    assert any("repeat a time" in warning for warning in repeated.warnings)
-    assert repeated.parameters_sha256 == result.parameters_sha256
+    assert repeated.completed is True
+    assert repeated.columns["state_of_charge"][-1] == pytest.approx(
+        result.columns["state_of_charge"][-1], abs=1e-4
+    )
+    assert repeated.parameters_hash == result.parameters_hash
+
+
+@needs_pybamm
+@pytest.mark.parametrize("sign", [1, -1])
+def test_a_positive_current_charges_the_cell(sign):
+    profile = {"test_time_second": [0.0, 600.0], "current_ampere": [sign * 1.0, sign * 1.0]}
+    columns = simulate(_twin(ECM_BINDING), profile, initial_soc=0.5).columns
+    assert sign * (columns["state_of_charge"][-1] - 0.5) > 0
+    assert sign * (columns["voltage_volt"][-1] - columns["voltage_volt"][0]) > 0
+    assert columns["current_ampere"][-1] == pytest.approx(sign * 1.0)
+
+
+@needs_pybamm
+def test_a_step_cut_short_by_the_model_is_not_completed():
+    result = simulate(_twin(ECM_BINDING), ["Rest for 1 minute", "Discharge at 1C for 2 hours"])
+    assert result.completed is False
+    assert any("in step 2 of 2" in warning for warning in result.warnings)
+
+
+@needs_pybamm
+@pytest.mark.parametrize("initial_soc", [50, -0.1, float("nan")])
+def test_a_state_of_charge_is_a_fraction(initial_soc):
+    with pytest.raises(ValueError, match="fraction from 0 to 1"):
+        simulate(_twin(ECM_BINDING), ["Rest for 1 minute"], initial_soc=initial_soc)
 
 
 @needs_pybamm
@@ -352,3 +380,42 @@ def test_a_bpx_set_away_from_its_reference_temperature_warns():
     binding = ModelBinding(kind="bpx", name="set", inline=BPX_SET)
     result = simulate(_twin(binding), ["Rest for 1 minute"], ambient_celsius=10.0)
     assert any("states no entropic change" in warning for warning in result.warnings)
+
+
+@needs_pybamm
+@pytest.mark.parametrize(
+    ("step", "initial_soc"),
+    [("Discharge at 1C for 3 hours", 1.0), ("Charge at 1C for 3 hours", 0.5)],
+)
+def test_a_run_ends_at_the_voltage_limits_of_the_cell(step, initial_soc):
+    cell = BPX_SET["Parameterisation"]["Cell"]
+    result = simulate(
+        _twin(ModelBinding(kind="bpx", name="bpx", inline=BPX_SET)), [step], initial_soc=initial_soc
+    )
+    assert result.completed is False
+    assert any("left the limits of the cell" in warning for warning in result.warnings)
+    voltage = result.columns["voltage_volt"]
+    assert min(voltage) >= cell["Lower voltage cut-off [V]"] - 1e-3
+    assert max(voltage) <= cell["Upper voltage cut-off [V]"] + 1e-3
+    assert len({len(values) for values in result.columns.values()}) == 1
+
+
+@needs_pybamm
+def test_a_step_that_cannot_start_is_skipped_and_named():
+    steps = ["Charge at 1C until 4.2 V", "Discharge at 1C for 5 minutes", "Rest for 1 minute"]
+    result = simulate(
+        _twin(ModelBinding(kind="bpx", name="bpx", inline=BPX_SET)), steps, initial_soc=1.0
+    )
+    assert result.completed is True
+    assert any("step 1 of 3" in warning for warning in result.warnings)
+    assert sorted(set(result.columns["step_index"])) == [2.0, 3.0]
+
+
+@needs_pybamm
+def test_a_run_that_starts_outside_the_limits_is_refused():
+    with pytest.raises(ValueError, match="outside the limits of the cell from the start"):
+        simulate(
+            _twin(ModelBinding(kind="bpx", name="bpx", inline=BPX_SET)),
+            ["Charge at 2C for 5 minutes"],
+            initial_soc=1.0,
+        )

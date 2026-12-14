@@ -48,6 +48,8 @@ __all__ = ["envelope_from_battinfo", "fetch_battinfo_record", "record_node"]
 
 _TIMEOUT_S = 30.0
 _RETRIES = 4
+#: Far more than any record needs; a larger answer is not read to its end.
+_MAX_RECORD_BYTES = 50 * 1024 * 1024
 _MAX_WAIT_S = 60.0
 #: Answers that mean "ask again later" rather than "no".
 _BUSY = frozenset({429, 502, 503, 504})
@@ -120,14 +122,20 @@ def fetch_battinfo_record(iri: str, *, timeout_s: float = _TIMEOUT_S) -> dict[st
     """Dereference ``iri`` (following redirects) and return the JSON record.
 
     Sends ``Accept: application/json``; w3id.org IRIs 303-redirect to the
-    registry, which urllib follows. A busy registry (HTTP 429 or 503) is asked
-    again a few times. Raises ``ValueError`` for a non-HTTP IRI or a non-object
+    registry, which urllib follows. A busy registry (HTTP 429, 502, 503 or 504) is
+    asked again a few times. Raises ``ValueError`` for a non-HTTP IRI or a non-object
     payload, and lets network errors (``urllib.error.URLError``, an ``OSError``
-    subclass) propagate for the caller to surface.
+    subclass) propagate for the caller to surface. An answer of more than 50 MB
+    raises ``ValueError``.
     """
     if not iri.startswith(("https://", "http://")):
         raise ValueError(f"not an HTTP(S) IRI: {iri!r}")
-    payload = open_url(iri, accept="application/json", timeout_s=timeout_s)
+    try:
+        payload = open_url(
+            iri, accept="application/json", timeout_s=timeout_s, max_bytes=_MAX_RECORD_BYTES
+        )
+    except OverflowError as exc:
+        raise ValueError(f"{iri}: the answer is too large for a record") from exc
     try:
         doc = json.loads(payload)
     except json.JSONDecodeError as exc:

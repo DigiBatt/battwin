@@ -43,7 +43,7 @@ def check_records(folder: Path) -> None:
         initial_soc=1.0,
         ambient_celsius=25.0,
     )
-    written = battwin.write_records(twin, result, folder=folder, name="Check")
+    written = battwin.write_records(twin, result, folder=folder, name="Check", license="cc0-1.0")
     stored = [json.loads(p.read_text("utf-8")) for p in written.folder.rglob("records/*/*.json")]
     assert len(stored) == 2 and len(written.files) == 3
 

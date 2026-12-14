@@ -327,6 +327,50 @@ def test_read_bdf_converts_milli_units(header, tmp_path):
     }
 
 
+@pytest.mark.parametrize(
+    ("label", "name"),
+    [
+        ("Power / W", "power_watt"),
+        ("Step Time / s", "step_time_second"),
+        ("Temperature T1 / degC", "temperature_t1_celsius"),
+        ("Surface Temperature T1 / °C", "temperature_t1_celsius"),
+        ("Ambient Temperature / degC", "ambient_temperature_celsius"),
+        ("Frequency / Hz", "frequency_hertz"),
+        ("Phase / deg", "phase_degree"),
+        ("Real Impedance / ohm", "real_impedance_ohm"),
+        ("Record Index / 1", "record_index"),
+        ("Charging Capacity / Ah", "charging_capacity_ah"),
+        ("Step Type", "step_type"),
+        ("step_time_second", "step_time_second"),
+    ],
+)
+def test_bdf_labels_get_their_machine_readable_names(label, name):
+    assert genome_module._bdf_name(label) == name
+
+
+def test_every_bdf_label_battinfo_knows_gets_the_same_name():
+    table = pytest.importorskip("battinfo.registry")._LABEL_TO_MACHINE
+    assert {label: genome_module._bdf_name(label) for label in table} == table
+
+
+def test_a_file_gives_back_every_digit(tmp_path):
+    columns = {
+        "test_time_second": [0.0, 60.0, 60.00000000000001],
+        "voltage_volt": [4.1, 1 / 3, 4.0],
+        "current_ampere": [-0.0, -1.0, -1.0],
+        "unix_time_second": [1797276157.0, 1797276158.0, 1797276163.25],
+    }
+    path = write_bdf(columns, tmp_path / "a.bdf.csv")
+    assert read_bdf(path) == columns
+    assert "-0" not in path.read_text("utf-8").splitlines()[1]
+
+
+def test_read_bdf_refuses_a_file_without_rows(tmp_path):
+    (tmp_path / "data.csv").write_text("test_time_second,voltage_volt,current_ampere\n")
+    with pytest.raises(ValueError, match="no data rows"):
+        read_bdf(tmp_path / "data.csv")
+
+
 def test_read_bdf_prefers_a_column_already_in_the_bdf_unit(tmp_path):
     (tmp_path / "data.csv").write_text(
         "test_time_second,test_time_millisecond,voltage_volt,current_ampere\n1.25,1249,4.1,0\n"
@@ -554,7 +598,7 @@ RESULT = SimulationResult(
     period_s=10.0,
     parameters=PARAMETERS,
     mesh={"x_n": 20},
-    parameters_sha256="0" * 64,
+    parameters_hash="0" * 64,
 )
 OTHER_OUTPUT = replace(RESULT, columns={**RESULT.columns, "voltage_volt": [4.1, 3.9]})
 
@@ -566,7 +610,7 @@ def _cell_twin(cell: str = CELL):
 
 
 def _write(tmp_path, result=RESULT, twin=None, name="Virtual 1C discharge", **options):
-    options.setdefault("kind", "rate_capability")
+    options = {"kind": "rate_capability", "license": "cc-by-4.0", **options}
     return write_records(twin or _cell_twin(), result, folder=tmp_path, name=name, **options)
 
 
@@ -578,7 +622,9 @@ def _records(written) -> dict[str, dict]:
 def test_records_need_a_physical_cell(tmp_path):
     pytest.importorskip("battinfo")
     with pytest.raises(ValueError, match="names no physical cell"):
-        write_records(new_envelope(label="No cell"), RESULT, folder=tmp_path, name="Run")
+        write_records(
+            new_envelope(label="No cell"), RESULT, folder=tmp_path, name="Run", license="cc0-1.0"
+        )
 
 
 def test_battwin_sends_nothing_and_handles_no_key():
@@ -621,7 +667,7 @@ def test_a_run_is_written_as_valid_records_and_linked(tmp_path):
         "model": "Example parameter set (DFN)",
         "software": "PyBaMM 0.0",
         "parameters": PARAMETERS,
-        "parameters_sha256": "0" * 64,
+        "parameters_hash": "0" * 64,
         "mesh": {"x_n": 20},
         "initial_soc": 1.0,
         "ambient_celsius": 25.0,
@@ -647,8 +693,8 @@ def test_the_identifiers_of_a_known_run_stay_the_same(tmp_path):
     # Published records depend on these. If this fails, unchanged runs would be
     # published again under new identifiers.
     written = _write(tmp_path)
-    assert written.test_iri.rsplit("/", 1)[1] == "j4qy-adbx-4p7a-tsh9"
-    assert written.dataset_iri.rsplit("/", 1)[1] == "t6bf-6zgy-3agp-c73w"
+    assert written.test_iri.rsplit("/", 1)[1] == "nknv-hqaq-ycr9-q2rw"
+    assert written.dataset_iri.rsplit("/", 1)[1] == "zf12-bz2m-tksw-02sd"
 
 
 @needs_battinfo
@@ -661,7 +707,7 @@ def test_the_identifiers_of_a_known_run_stay_the_same(tmp_path):
         {"model": "Example parameter set (SPM)"},
         {"software": "PyBaMM 0.1"},
         {"parameters": MEASURED},
-        {"parameters_sha256": "1" * 64},
+        {"parameters_hash": "1" * 64},
         {"mesh": {"x_n": 30}},
         {"profile": {**RESULT.profile, "steps": ["Rest for 1 hour"]}},
     ],
@@ -725,6 +771,34 @@ def test_an_unusable_result_is_refused(tmp_path, columns, message):
 
 
 @needs_battinfo
+def test_nothing_written_names_a_path_of_this_machine(tmp_path):
+    result = replace(RESULT, parameters=str(tmp_path / "private" / "set.bpx.json"))
+    written = _write(tmp_path, result)
+    for path in written.folder.rglob("*"):
+        if path.is_file():
+            assert tmp_path.name not in path.read_text("utf-8"), path
+    assert json.loads(written.files[2].read_text("utf-8"))["parameters"] == "set.bpx.json"
+    addresses = [d["content_url"] for d in _records(written)["dataset"]["dataset"]["distributions"]]
+    assert addresses == [f"file:./{path.name}" for path in written.files]
+
+
+@needs_battinfo
+def test_a_whole_number_and_both_forms_of_an_iri_name_the_same_run(tmp_path):
+    first = _write(tmp_path / "a", replace(RESULT, parameters=PARAMETERS))
+    other = PARAMETERS.replace("/battinfo/dataset/", "/battinfo/id/1001/dataset/")
+    assert other != PARAMETERS
+    second = _write(tmp_path / "b", replace(RESULT, parameters=other, initial_soc=1))
+    assert first.dataset_iri == second.dataset_iri
+
+
+@needs_battinfo
+def test_the_result_of_another_cell_is_refused(tmp_path):
+    other = _cell_twin(CELL[:-4] + "zzzz")
+    with pytest.raises(ValueError, match="twin of another cell"):
+        _write(tmp_path, replace(RESULT, twin=other))
+
+
+@needs_battinfo
 def test_a_run_that_stopped_early_is_recorded_as_aborted(tmp_path):
     written = _write(tmp_path, replace(RESULT, completed=False, warnings=["The run stopped."]))
     assert _records(written)["test"]["test"]["status"] == "aborted"
@@ -770,6 +844,14 @@ def test_battinfo_uploads_this_run_only_and_replaces_nothing(tmp_path, monkeypat
 
     (tmp_path / "private.csv").write_text("not part of the run", encoding="utf-8")
     twin = _cell_twin()
+
+    # A folder can be handed to someone else and uploaded from there.
+    moved = tmp_path / "elsewhere"
+    _write(tmp_path / "handed", twin=twin).folder.rename(moved)
+    battinfo.workspace(moved).upload()
+    assert len(stored) == 3
+    stored.clear()
+
     first = _write(tmp_path, twin=twin)
     battinfo.workspace(first.folder).upload()
     assert sorted(key.rsplit("/", 1)[1] for key in stored) == sorted(f.name for f in first.files)
@@ -784,6 +866,13 @@ def test_battinfo_uploads_this_run_only_and_replaces_nothing(tmp_path, monkeypat
     assert overwritten == []
     assert {key: stored[key] for key in before} == before
     assert len(stored) == len(before) + 1
+
+
+def test_pull_accepts_one_dataset_and_refuses_what_is_no_cell():
+    linked = pull(CELL, datasets=MEASURED, fetch=_fetch).data
+    assert MEASURED in [link.uri for link in linked]
+    with pytest.raises(ValueError, match="neither a cell nor a cell specification"):
+        pull(MEASURED, fetch=_fetch)
 
 
 def test_model_bindings_of_a_pulled_twin_are_references():

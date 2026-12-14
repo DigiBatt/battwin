@@ -31,7 +31,7 @@ The twin refers to the records and copies none of them:
 
 A cell record lists the datasets that were known when it was published. Link a newer one by passing its IRI, as `datasets=["https://..."]` or `--dataset`. `datasets=False` links none.
 
-You can also pull from a specification. Such a twin describes a product and not one cell, so it has no measurements and its results cannot be written back.
+You can also pull from a specification. Such a twin describes a product and not one cell, so its results cannot be written back.
 
 ## Load what the twin links
 
@@ -42,9 +42,9 @@ measured = load_dataset(twin.data[0].uri)        # {"test_time_second": [...], "
 bpx = load_parameters(twin.models[0].source)     # the BPX document
 ```
 
-`load_dataset` reads CSV and Parquet, and keeps the numeric columns. Most registries store time series as Parquet. Files are checked against the SHA-256 in their record when it states one. A busy registry and a dropped connection are tried again a few times before the call gives up.
+`load_dataset` reads CSV and Parquet, and keeps the numeric columns under their [BDF](https://github.com/battery-data-alliance/battery-data-format) names. Most registries store time series as Parquet. Files are checked against the SHA-256 in their record when it states one. A busy registry and a dropped connection are tried again a few times before the call gives up.
 
-`fetch_dataset(iri, folder)` saves the file instead of loading it. Use it for long series, since `load_dataset` stops at 200 MB or 50 million values, and open the saved file with a tool that reads only the columns you need.
+`fetch_dataset(iri, folder)` downloads the file and saves it without reading it. Use it for long series, since `load_dataset` stops at 200 MB or 50 million values, and open the saved file with a tool that reads only the columns you need.
 
 Not every dataset can be loaded, and the error says why:
 
@@ -63,12 +63,14 @@ battwin sends no access tokens. If you were given one for data under embargo, pa
 `battwin.sim.simulate` runs the model a twin binds, a BPX parameter set or an [ECM Parameter Set](../reference/ecm-ps.md). The profile can come from three places:
 
 ```python
+import json
 from battwin.sim import simulate, steps_from_bmgen
 
 # A virtual test, as PyBaMM experiment steps.
 result = simulate(twin, ["Discharge at 1C until 2.5 V", "Rest for 30 minutes"])
 
-# The program a cycler ran, written with bmgen and exported as JSON.
+# The program a cycler ran, written with BMGen and exported as JSON.
+program = json.load(open("rate-test.json"))
 steps = steps_from_bmgen(program, nominal_capacity_ah=5.0)
 result = simulate(twin, steps, initial_soc=0.3)
 
@@ -76,7 +78,9 @@ result = simulate(twin, steps, initial_soc=0.3)
 result = simulate(twin, measured, initial_soc=0.5, profile_source="https://w3id.org/battinfo/dataset/<uid>")
 ```
 
-`result.columns` has BDF names and signs, so it compares directly with a measured dataset. `result.warnings` says when a run stopped early and when something in the parameter set was read in a particular way. Check it before you use the numbers.
+`result.columns` has BDF names and signs, so it compares directly with a measured dataset. `result.warnings` says when a run stopped early, when steps were skipped and when something in the parameter set was read in a particular way. Check it before you use the numbers.
+
+A run ends where the voltage leaves the limits of the cell in the parameter set, and `result.completed` is then false. A step whose end condition is already met is skipped, as on a cycler, and `step_index` keeps the numbers of the steps that ran.
 
 A BPX set runs isothermally at `ambient_celsius`. A step that `steps_from_bmgen` cannot translate raises an error, so a virtual test never quietly differs from the physical one.
 
@@ -91,6 +95,7 @@ written = write_records(
     folder="virtual-tests",
     name="Virtual rate test, cell 1",
     kind="rate_capability",
+    license="cc-by-4.0",
 )
 print(written.folder, written.dataset_iri)
 save(written.twin, "cell.v2.twin.json")
@@ -104,9 +109,11 @@ This writes a test record and a dataset record about the same cell as the measur
 | `*.twin.json` | the twin as it was when it ran |
 | `*.run.json` | model, parameters, software, mesh, starting state of charge, temperature and profile |
 
-Together they are enough to repeat the run from the records alone. `written.twin` is the next version of the twin, with the new dataset linked.
+Together they are enough to repeat the run from the records alone, if the twin binds its model by IRI or holds it inline. A model read from a local file is named in the run settings but not stored.
 
-Nothing leaves your machine. Each run gets a folder of its own, and the files in it are named after their content.
+The stored twin is complete. Everything in it is published under the licence you give, including links to local files and a parameter set held inline. `written.twin` is the next version of the twin, with the new dataset linked.
+
+Nothing leaves your machine. Each run gets a folder of its own, and the files in it are named after their content. You can move the folder or hand it to a colleague, since its records name the files relative to the folder.
 
 The identifiers are made from what defines the run. Change the profile, the parameters or the starting state of charge, and the run gets new records. Write the same run again, and the records keep their identifiers, so a registry stores the result as a new version beside the earlier one.
 

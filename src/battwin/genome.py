@@ -35,7 +35,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .battinfo import envelope_from_battinfo, fetch_battinfo_record, open_url, record_node
+from .battinfo import (
+    _product_block,
+    envelope_from_battinfo,
+    fetch_battinfo_record,
+    open_url,
+    record_node,
+)
 from .envelope import DataLink, ModelBinding, StateSnapshot, TwinEnvelope
 from .io import save
 
@@ -69,28 +75,27 @@ _MAX_LOAD_BYTES = 200 * 1024 * 1024
 #: The same limit for Parquet, which can pack a file of that size into a few MB.
 _MAX_LOAD_VALUES = 50_000_000
 
-#: BDF preferred labels ("Test Time / s") -> the machine-readable names used here.
-_BDF_LABELS = {
-    "test time / s": "test_time_second",
-    "voltage / v": "voltage_volt",
-    "current / a": "current_ampere",
-    "unix time / s": "unix_time_second",
-    "cycle count / 1": "cycle_count",
-    "step count / 1": "step_count",
-    "step index / 1": "step_index",
-    "ambient temperature / degc": "ambient_temperature_celsius",
-    "surface temperature / degc": "surface_temperature_celsius",
-    "surface temperature t1 / degc": "surface_temperature_celsius",
+#: The unit of a BDF label ("Test Time / s") -> how its machine-readable name spells it.
+#: Units that are missing here (Ah, Wh, ohm, Pa) are only written in lower case.
+_BDF_UNITS = {
+    "1": "",
+    "s": "second",
+    "ms": "millisecond",
+    "v": "volt",
+    "mv": "millivolt",
+    "a": "ampere",
+    "ma": "milliampere",
+    "w": "watt",
+    "hz": "hertz",
+    "deg": "degree",
+    "degc": "celsius",
 }
 
 #: Endings of columns given in thousandths of the BDF unit -> the BDF ending.
 _MILLI_UNITS = {
     "_millisecond": "_second",
-    "_ms": "_second",
     "_millivolt": "_volt",
-    "_mv": "_volt",
     "_milliampere": "_ampere",
-    "_ma": "_ampere",
 }
 
 
@@ -125,7 +130,7 @@ def pull(
     iri: str,
     *,
     parameters: str | Sequence[str] | None = None,
-    datasets: bool | Sequence[str] = True,
+    datasets: bool | str | Sequence[str] = True,
     label: str | None = None,
     twin_id: str | None = None,
     created_by: str | None = None,
@@ -178,11 +183,14 @@ def pull(
             }
         )
 
+    if not envelope.identity.battinfo_iri and not _product_block(record(iri)):
+        raise ValueError(f"{iri}: the record describes neither a cell nor a cell specification")
+
     wanted: list[str] = []
     if datasets is not False:
         wanted += _linked_datasets(record(iri))
         if not isinstance(datasets, bool):
-            wanted += list(datasets)
+            wanted += [datasets] if isinstance(datasets, str) else list(datasets)
     links = [_data_link(one, record(one)) for one in dict.fromkeys(wanted)]
 
     named = [parameters] if isinstance(parameters, str) else list(parameters or ())
@@ -427,6 +435,8 @@ def read_bdf(path: str | Path) -> dict[str, list[float]]:
 
 def _parse_bdf(body: bytes) -> dict[str, list[float]]:
     columns = _parquet_columns(body) if body[:4] == b"PAR1" else _csv_columns(body)
+    if not any(columns.values()):
+        raise ValueError("the BDF file has no data rows")
     columns = _in_bdf_units(columns)
     missing = [
         n for n in ("test_time_second", "voltage_volt", "current_ampere") if n not in columns
@@ -467,7 +477,7 @@ def _parquet_columns(body: bytes) -> dict[str, list[float]]:
     table = file.read(columns=numeric)
     columns: dict[str, list[float]] = {}
     for label in numeric:
-        values = pc.fill_null(table[label].cast(pa.float64()), float("nan"))
+        values = pc.fill_null(table[label].cast(pa.float64(), safe=False), float("nan"))
         columns.setdefault(_bdf_name(label), values.to_pylist())
     return columns
 
@@ -499,8 +509,14 @@ def _csv_columns(body: bytes) -> dict[str, list[float]]:
 
 
 def _bdf_name(label: str) -> str:
+    """The machine-readable BDF name of a column label; such a name is returned as it is."""
     key = " ".join(label.strip().lower().replace("°c", "degc").split())
-    return _BDF_LABELS.get(key) or re.sub(r"[^0-9a-z]+", "_", key).strip("_")
+    quantity, slash, unit = key.rpartition(" / ")
+    if slash:
+        key = f"{quantity} {_BDF_UNITS.get(unit, unit)}"
+    name = re.sub(r"[^0-9a-z]+", "_", key).strip("_")
+    # An older label of the first temperature channel.
+    return "temperature_t1_celsius" if name == "surface_temperature_t1_celsius" else name
 
 
 def write_bdf(columns: Mapping[str, Sequence[float]], path: str | Path) -> Path:
@@ -517,7 +533,10 @@ def write_bdf(columns: Mapping[str, Sequence[float]], path: str | Path) -> Path:
     with target.open("w", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream, lineterminator="\n")
         writer.writerow(columns)
-        writer.writerows(zip(*([f"{v:.9g}" for v in values] for values in columns.values())))
+        # All digits, so that a file gives back exactly what was written. Zero has no sign.
+        writer.writerows(
+            zip(*([repr(float(v) or 0.0) for v in values] for values in columns.values()))
+        )
     return target
 
 
@@ -532,7 +551,7 @@ def write_records(
     name: str,
     kind: str = "other",
     description: str | None = None,
-    license: str = "cc-by-4.0",
+    license: str,
     creators: Sequence[Mapping[str, Any]] = (),
     contributors: Sequence[Mapping[str, Any]] = (),
     funding: Mapping[str, Any] | None = None,
@@ -562,7 +581,9 @@ def write_records(
     version never replaces the files of an earlier one.
 
     ``kind`` is a BattINFO test type, such as ``"rate_capability"`` or
-    ``"duty_cycle"``. ``creators`` are credited with the data,
+    ``"duty_cycle"``. ``license`` is the licence of the data, such as
+    ``"cc-by-4.0"``; the stored twin is published under it too, with any model
+    it holds inline. ``creators`` are credited with the data,
     ``contributors`` with the records, and ``funding`` is the grant behind both,
     each in BattINFO's record form. ``based_on`` names further IRIs the result
     derives from, such as a measured profile; the parameter set is added by
@@ -577,16 +598,22 @@ def write_records(
         )
     _check_series(result.columns)
     started_from = result.twin or twin
+    if started_from.identity.battinfo_iri and (
+        seed_iri(started_from.identity.battinfo_iri) != seed_iri(cell_iri)
+    ):
+        raise ValueError("the result was simulated with the twin of another cell")
 
+    source = _http(result.parameters)
     run = {
         "model": result.model,
         "software": result.software,
-        "parameters": result.parameters,
-        "parameters_sha256": result.parameters_sha256,
-        "mesh": result.mesh,
-        "initial_soc": result.initial_soc,
-        "ambient_celsius": result.ambient_celsius,
-        "period_s": result.period_s,
+        # A path says something about this machine and nothing to a reader elsewhere.
+        "parameters": source or (Path(result.parameters).name if result.parameters else None),
+        "parameters_hash": result.parameters_hash,
+        "mesh": result.mesh and {name: int(points) for name, points in result.mesh.items()},
+        "initial_soc": float(result.initial_soc),
+        "ambient_celsius": float(result.ambient_celsius),
+        "period_s": None if result.period_s is None else float(result.period_s),
         "completed": result.completed,
         "profile": result.profile,
     }
@@ -594,7 +621,8 @@ def write_records(
     # changing the number would give an unchanged run another identifier.
     facts: dict[str, Any] = {**run, "cell": seed_iri(cell_iri), "kind": kind, "name": name}
     del facts["completed"]
-    facts["parameters"] = _http(result.parameters)
+    # Both forms of a record's IRI name the same parameter set.
+    facts["parameters"] = [seed_iri(source)] if source else []
     seed = "battwin-run:1:" + json.dumps(facts, sort_keys=True, separators=(",", ":"))
     test_uid, dataset_uid = stable_uid(seed), stable_uid(seed + ":data")
 
@@ -671,7 +699,7 @@ def write_records(
             (run_path, "application/json", "metadata", "Run settings and the profile followed"),
         )
     ]
-    derived = list(dict.fromkeys([*_http(result.parameters), *based_on]))
+    derived = list(dict.fromkeys(filter(None, [source, *based_on])))
     dataset = battinfo.save_dataset(
         battinfo.Dataset(
             uid=dataset_uid,
@@ -730,8 +758,8 @@ def _addresses(record: Path) -> dict[str, str]:
     }
 
 
-def _http(value: str | None) -> list[str]:
-    return [value] if value and value.startswith(("https://", "http://")) else []
+def _http(value: str | None) -> str | None:
+    return value if value and value.startswith(("https://", "http://")) else None
 
 
 def _distribution(
@@ -741,7 +769,9 @@ def _distribution(
     return {
         "name": path.name,
         "description": description,
-        "content_url": placed.get(digest, path.as_uri()),
+        # Relative to the workspace, so that the folder can be moved or handed to someone
+        # else before the upload, and so that no path of this machine is in the record.
+        "content_url": placed.get(digest, f"file:./{path.name}"),
         "encoding_format": media_type,
         "role": role,
         "checksum": {"algorithm": "sha256", "value": digest},

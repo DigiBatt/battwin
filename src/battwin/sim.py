@@ -327,8 +327,9 @@ class SimulationResult:
     completed: bool = True
     #: Mesh points of a physics-based model; ``None`` for an equivalent circuit.
     mesh: dict[str, int] | None = None
-    #: SHA-256 of the parameter document the model was built from.
-    parameters_sha256: str | None = None
+    #: SHA-256 of the parameter document as it was run, in canonical JSON. It is not the
+    #: checksum of the file, which may hold metadata and other whitespace.
+    parameters_hash: str | None = None
     #: The twin the run started from.
     twin: TwinEnvelope | None = None
 
@@ -357,12 +358,19 @@ def simulate(
     ECM Parameter Set as a Thevenin model. The cell is isothermal at
     ``ambient_celsius`` in a BPX run.
 
-    ``initial_soc`` is where the run starts. ``period_s`` is the output interval
+    A run ends where the voltage leaves the limits of the cell in the parameter
+    set, whatever the steps ask for, and is then not ``completed``. A step whose
+    end condition is already met when its turn comes is skipped, as a cycler
+    does, and ``warnings`` says which.
+
+    ``initial_soc``, from 0 to 1, is where the run starts. ``period_s`` is the output interval
     of experiment steps; a current profile is returned at its own times.
     ``profile_source`` is the IRI a recorded profile came from, kept with the
     result. Files a binding names by relative path are read from ``base_dir``.
     """
     pybamm = _require_pybamm()
+    if not 0 <= initial_soc <= 1:
+        raise ValueError(f"initial_soc is a fraction from 0 to 1, not {initial_soc!r}")
     binding = _binding(twin, model)
     document = _payload(binding, Path(base_dir))
     warnings: list[str] = []
@@ -402,12 +410,23 @@ def simulate(
         settings["var_pts"] = points
     if steps is not None:
         settings["experiment"] = pybamm.Experiment(steps, period=f"{period_s} seconds")
-        solution = pybamm.Simulation(pybamm_model, **settings).solve(**solve_options)
-        if len(solution.cycles) < len(steps):
+        ran = _StepsRun()
+        solution = pybamm.Simulation(pybamm_model, **settings).solve(
+            callbacks=_callbacks(pybamm, ran), **solve_options
+        )
+        ended = str(solution.termination)
+        # The end a step asks for is tagged "[experiment]"; anything else cut it short.
+        if ended != "final time" and not ended.endswith("[experiment]"):
             completed = False
             warnings.append(
-                f"The run stopped after {len(solution.cycles)} of {len(steps)} steps: "
-                f"{solution.termination}."
+                f"The run stopped at {float(solution['Time [s]'].entries[-1]):.0f} s, in step "
+                f"{ran.numbers[-1]} of {len(steps)}: {ended}."
+            )
+        skipped = [n for n in range(1, ran.numbers[-1]) if n not in ran.numbers]
+        if skipped:
+            warnings.append(
+                f"Skipped, because their end condition was already met: step "
+                f"{', '.join(map(str, skipped))} of {len(steps)}."
             )
     else:
         assert current is not None
@@ -434,11 +453,30 @@ def simulate(
         "current_ampere": [-float(v) for v in solution["Current [A]"].entries],
     }
     if steps is not None:
-        columns["step_index"] = _step_index(solution, columns["test_time_second"])
+        columns["step_index"] = _step_index(solution, ran.numbers, columns["test_time_second"])
     if soc is not None:
         columns["state_of_charge"] = [float(v) for v in solution[soc].entries]
     if temperature is not None:
         columns["surface_temperature_celsius"] = [float(v) for v in solution[temperature].entries]
+    limits = document["Parameterisation"]["Cell"]
+    kept = _within_limits(
+        columns["voltage_volt"],
+        float(limits["Lower voltage cut-off [V]"]),
+        float(limits["Upper voltage cut-off [V]"]),
+    )
+    if kept < len(columns["voltage_volt"]):
+        if kept < 2:
+            raise ValueError(
+                f"the voltage is outside the limits of the cell from the start "
+                f"({columns['voltage_volt'][0]:.3f} V); check initial_soc and the first step"
+            )
+        completed = False
+        warnings.append(
+            f"The voltage left the limits of the cell ({limits['Lower voltage cut-off [V]']:g} to "
+            f"{limits['Upper voltage cut-off [V]']:g} V) after "
+            f"{columns['test_time_second'][kept - 1]:.0f} s, and the result ends there."
+        )
+        columns = {name: values[:kept] for name, values in columns.items()}
     for warning in warnings:
         logger.warning(warning)
     return SimulationResult(
@@ -453,7 +491,7 @@ def simulate(
         warnings=warnings,
         completed=completed,
         mesh=points,
-        parameters_sha256=hashlib.sha256(
+        parameters_hash=hashlib.sha256(
             json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest(),
         twin=twin,
@@ -587,10 +625,35 @@ def _current_profile(
     return times - times[0], load
 
 
-def _step_index(solution: Any, times: list[float]) -> list[float]:
+class _StepsRun:
+    """The numbers of the experiment steps that ran, in order; skipped ones are missing."""
+
+    def __init__(self) -> None:
+        self.numbers: list[int] = []
+
+
+def _callbacks(pybamm: Any, ran: _StepsRun) -> Any:
+    """A PyBaMM callback that fills ``ran``. Each step of a profile is a cycle to PyBaMM."""
+
+    class Recorder(pybamm.callbacks.Callback):  # type: ignore[misc]
+        def on_cycle_end(self, logs: dict[str, Any]) -> None:
+            ran.numbers.append(int(logs["cycle number"][0]))
+
+    return Recorder()
+
+
+def _within_limits(voltage: Sequence[float], lower: float, upper: float) -> int:
+    """How many samples come before the voltage leaves the limits; 1 mV is solver tolerance."""
+    for index, value in enumerate(voltage):
+        if not lower - 1e-3 <= value <= upper + 1e-3:
+            return index
+    return len(voltage)
+
+
+def _step_index(solution: Any, numbers: list[int], times: list[float]) -> list[float]:
     """The 1-based number of the experiment step each output time belongs to."""
     index: list[float] = []
-    for number, cycle in enumerate(solution.cycles, start=1):
+    for number, cycle in zip(numbers, solution.cycles):
         index += [float(number)] * len(cycle["Time [s]"].entries)
     if len(index) != len(times):  # pragma: no cover - depends on the solver's bookkeeping
         raise RuntimeError("the step boundaries of the solution do not match its time axis")
@@ -628,7 +691,7 @@ def _bmgen_step(item: Mapping[str, Any], capacity: float) -> str:
     if not isinstance(value, (int, float)) or not isinstance(unit, str):
         raise ValueError(f"cannot translate the step {dict(item)}")
     if kind == "Rest" and unit == "Second" and not ends:
-        return f"Rest for {value:g} seconds"
+        return f"Rest for {value:.15g} seconds"
     if len(ends) == 1 and isinstance(ends[0], Mapping):
         end, limit, end_unit = ends[0].get("type"), ends[0].get("value"), ends[0].get("unit")
         if not isinstance(limit, (int, float)):

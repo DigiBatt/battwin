@@ -17,6 +17,7 @@ jobs:
         include:
           - os: windows-latest
             python-version: "3.12"
+            extras: ",sim,data,records"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -29,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,shacl]"
+          pip install -e ".[dev,shacl${{ matrix.extras }}]"
 
       - name: Lint
         run: |
