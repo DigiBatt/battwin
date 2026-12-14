@@ -14,8 +14,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - `battwin[data]`: installs `pyarrow`, needed for Parquet.
 - `battwin.sim.simulate`: run a twin's BPX or ECM-PS binding on PyBaMM experiment steps or on a recorded current profile. `battwin.sim.steps_from_bmgen` translates a bmgen program (JSON) into experiment steps.
 - `battwin.write_records` (`battwin[records]`, Python 3.11 or newer): describe a simulation as a test record and a dataset record about the twin's cell, in a folder of its own with the time series, the twin and the run settings. Nothing is uploaded or submitted.
-- `SimulationResult` states whether the run was `completed`, the `mesh`, a hash of the parameters and the twin it started from. `simulate` accepts profiles that repeat a time at a step boundary.
-- A run ends where the voltage leaves the limits of the cell, and skipped experiment steps are named in `warnings`.
+- `SimulationResult` states whether the run got through its whole profile (`completed`), the type of the model, the `mesh`, a hash of the parameters and the twin it started from. `simulate` accepts profiles that repeat a time at a step boundary.
+- A run ends where the voltage leaves the limits of the cell. `warnings` gives the reason when a run stops early, and names skipped experiment steps.
 - How-to guide "Exchange data with a battery database".
 
 ### Changed
