@@ -11,16 +11,24 @@ returning JSON, so twinning a cell from its IRI works on a bare
 ``pip install battwin``. (The heavier ``[data]`` extra is for tabular data,
 not for this.)
 
-The record shapes handled here follow the battery-genome registry exports:
-identity facts are looked up in ``metadata`` first, then in the
-``battinfo_records.*.product`` block; the literal string ``"unknown"`` is
-treated as absent, so a sparse record seeds a sparse (but valid) envelope
+The record shapes handled here follow the battery-genome registry exports. A
+response is either the record itself or a JSON-LD document whose ``@graph``
+holds it (:func:`record_node` returns the record in both cases). Identity
+facts are looked up in ``metadata`` first, then in the record's own
+``cell_spec`` (or older ``product``) block; the literal string ``"unknown"``
+is treated as absent, so a sparse record seeds a sparse (but valid) envelope
 rather than one full of placeholder values.
+
+A cell-spec IRI describes a product, a cell IRI one physical specimen of it.
+Both can seed a twin: a cell IRI is written to ``identity.battinfo_iri`` and
+the specification it names to ``specification.battinfo_record``.
 """
 
 from __future__ import annotations
 
 import json
+import time
+import urllib.error
 import urllib.request
 from collections.abc import Callable
 from datetime import date, datetime, timezone
@@ -35,32 +43,68 @@ from .envelope import (
     _version,
 )
 
-__all__ = ["envelope_from_battinfo", "fetch_battinfo_record"]
+__all__ = ["envelope_from_battinfo", "fetch_battinfo_record", "record_node"]
 
 _TIMEOUT_S = 30.0
+_RETRIES = 4
+_MAX_WAIT_S = 60.0
+#: Answers that mean "ask again later" rather than "no".
+_BUSY = frozenset({429, 502, 503, 504})
+
+
+def open_url(
+    url: str,
+    *,
+    accept: str | None = None,
+    timeout_s: float = _TIMEOUT_S,
+    retries: int = _RETRIES,
+) -> bytes:
+    """GET ``url`` and return the body, waiting and asking again while the host is busy.
+
+    A 429 or 5xx gateway answer is retried up to ``retries`` times, after the
+    ``Retry-After`` delay the host names or else 2, 4, 8 ... seconds (never more
+    than a minute). Every other error propagates on the first answer.
+    """
+    headers = {
+        # Some hosts on the redirect chain (w3id.org, CDN fronts) reject
+        # the default Python-urllib agent outright with a 403.
+        "User-Agent": f"battwin/{_version()}",
+    }
+    if accept:
+        headers["Accept"] = accept
+    request = urllib.request.Request(url, headers=headers)
+    for attempt in range(retries + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout_s) as response:
+                body: bytes = response.read()
+                return body
+        except urllib.error.HTTPError as exc:
+            if exc.code not in _BUSY or attempt == retries:
+                raise
+            time.sleep(_wait_seconds(exc.headers.get("Retry-After"), attempt))
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _wait_seconds(retry_after: str | None, attempt: int) -> float:
+    try:
+        named = float(retry_after) if retry_after else None
+    except ValueError:  # the HTTP-date form: fall back to our own pace
+        named = None
+    return min(named if named is not None and named >= 0 else 2.0 ** (attempt + 1), _MAX_WAIT_S)
 
 
 def fetch_battinfo_record(iri: str, *, timeout_s: float = _TIMEOUT_S) -> dict[str, Any]:
     """Dereference ``iri`` (following redirects) and return the JSON record.
 
     Sends ``Accept: application/json``; w3id.org IRIs 303-redirect to the
-    registry, which urllib follows. Raises ``ValueError`` for a non-HTTP IRI
-    or a non-object payload, and lets network errors (``urllib.error.URLError``,
-    an ``OSError`` subclass) propagate for the caller to surface.
+    registry, which urllib follows. A busy registry (HTTP 429 or 503) is asked
+    again a few times. Raises ``ValueError`` for a non-HTTP IRI or a non-object
+    payload, and lets network errors (``urllib.error.URLError``, an ``OSError``
+    subclass) propagate for the caller to surface.
     """
     if not iri.startswith(("https://", "http://")):
         raise ValueError(f"not an HTTP(S) IRI: {iri!r}")
-    request = urllib.request.Request(
-        iri,
-        headers={
-            "Accept": "application/json",
-            # Some hosts on the redirect chain (w3id.org, CDN fronts) reject
-            # the default Python-urllib agent outright with a 403.
-            "User-Agent": f"battwin/{_version()}",
-        },
-    )
-    with urllib.request.urlopen(request, timeout=timeout_s) as response:
-        payload = response.read()
+    payload = open_url(iri, accept="application/json", timeout_s=timeout_s)
     try:
         doc = json.loads(payload)
     except json.JSONDecodeError as exc:
@@ -82,19 +126,21 @@ def envelope_from_battinfo(
 ) -> TwinEnvelope:
     """Scaffold an envelope for the cell described by a BattINFO record.
 
-    The record is dereferenced and its identity facts (name, manufacturer,
-    model, chemistry, capacity/voltage when present) seed ``identity`` and
-    ``specification``; ``specification.battinfo_record`` carries the given
-    IRI so consumers can re-resolve the source. ``label`` and ``chemistry``
-    override what the record says (useful while a record is sparse).
-    ``fetch`` injects a record loader for tests (defaults to
-    :func:`fetch_battinfo_record`).
+    ``iri`` names a cell specification or one physical cell. The record is
+    dereferenced and its facts (name, manufacturer, model, chemistry, capacity
+    and voltage when present) seed ``identity`` and ``specification``.
+    ``specification.battinfo_record`` carries the specification's IRI, and for
+    a physical cell ``identity.battinfo_iri`` carries the cell's, so consumers
+    can re-resolve both. ``label`` and ``chemistry`` override what the record
+    says (useful while a record is sparse). ``fetch`` injects a record loader
+    for tests (defaults to :func:`fetch_battinfo_record`).
     """
-    doc = (fetch or fetch_battinfo_record)(iri)
+    doc = record_node((fetch or fetch_battinfo_record)(iri), iri)
     product = _product_block(doc)
     metadata_raw = doc.get("metadata")
     metadata: dict[str, Any] = metadata_raw if isinstance(metadata_raw, dict) else {}
     specs = _specs_block(doc)
+    cell = _cell_block(doc)
 
     resolved_label = (
         label
@@ -109,7 +155,14 @@ def envelope_from_battinfo(
     chemistry = (
         _known(chemistry) or _known(metadata.get("chemistry")) or _known(product.get("chemistry"))
     )
-    form_factor = _known(metadata.get("format")) or _known(product.get("cellFormat"))
+    form_factor = (
+        _known(metadata.get("format"))
+        or _known(product.get("cell_format"))
+        or _known(product.get("cellFormat"))
+    )
+    spec_iri: str | None = iri
+    if cell is not None:
+        spec_iri = _spec_iri(cell.get("cell_spec_id") or metadata.get("cell_spec_id"))
 
     now = timestamp or datetime.now(timezone.utc)
     slug = "".join(c if c.isalnum() else "-" for c in resolved_label.lower()).strip("-")
@@ -119,21 +172,52 @@ def envelope_from_battinfo(
             label=resolved_label,
             manufacturer=manufacturer,
             model=model,
+            serial_number=_known(cell.get("serial_number")) if cell is not None else None,
+            battinfo_iri=iri if cell is not None else None,
         ),
         specification=Specification(
-            battinfo_record=iri,
+            battinfo_record=spec_iri,
             chemistry=chemistry,
             form_factor=form_factor,
-            nominal_capacity_ah=_positive_number(
-                specs.get("nominal_capacity_ah") or specs.get("nominal_capacity_ampere_hour")
+            nominal_capacity_ah=_quantity(
+                specs,
+                ("nominal_capacity_ah", "nominal_capacity_ampere_hour", "nominal_capacity"),
+                {"Ah": 1.0, "mAh": 1e-3},
             ),
-            nominal_voltage_volt=_positive_number(
-                specs.get("nominal_voltage_volt") or specs.get("nominal_voltage")
+            nominal_voltage_volt=_quantity(
+                specs,
+                ("nominal_voltage_volt", "nominal_voltage"),
+                {"V": 1.0, "mV": 1e-3},
             ),
         ),
         provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{_version()}"),
         version=VersionInfo(timestamp=now),
     )
+
+
+def record_node(doc: dict[str, Any], iri: str | None = None) -> dict[str, Any]:
+    """The registry record inside ``doc``.
+
+    An IRI answers with the record itself, or with a JSON-LD document whose
+    ``@graph`` lists the record and, under the same ``@id``, its RDF
+    description. The record is the node that carries ``battinfo_records``. The
+    registry's REST API keeps that object one level down, in
+    ``semantic_payload``.
+    """
+    payload = doc.get("semantic_payload")
+    if isinstance(payload, dict) and "battinfo_records" not in doc:
+        return {**doc, "battinfo_records": payload.get("battinfo_records")}
+    graph = doc.get("@graph")
+    if not isinstance(graph, list):
+        return doc
+    nodes = [node for node in graph if isinstance(node, dict)]
+    for node in nodes:
+        if isinstance(node.get("battinfo_records"), dict):
+            return node
+    for node in nodes:
+        if iri is not None and node.get("@id") == iri:
+            return node
+    return nodes[0] if nodes else doc
 
 
 def _known(value: Any) -> str | None:
@@ -160,23 +244,69 @@ def _dig(doc: Any, *keys: str) -> Any:
     return doc
 
 
-def _product_block(doc: dict[str, Any]) -> dict[str, Any]:
-    """The first ``product`` object under ``battinfo_records``, else ``{}``."""
+def _quantity(
+    specs: dict[str, Any], names: tuple[str, ...], units: dict[str, float]
+) -> float | None:
+    """The first of ``names`` that ``specs`` states, in the unit mapped to 1.0.
+
+    A value is a bare number (the unit is in the key) or ``{"value", "unit"}``.
+    A unit that is not in ``units`` makes the value unusable, never a guess.
+    """
+    for name in names:
+        raw = specs.get(name)
+        scale: float | None = 1.0
+        if isinstance(raw, dict):
+            unit = raw.get("unit")
+            scale = units.get(unit) if isinstance(unit, str) else None
+            raw = raw.get("value")
+        number = _positive_number(raw)
+        if number is not None and scale is not None:
+            return number * scale
+    return None
+
+
+def _records(doc: dict[str, Any]) -> list[dict[str, Any]]:
     records = doc.get("battinfo_records")
-    if isinstance(records, dict):
-        for record in records.values():
-            product = record.get("product") if isinstance(record, dict) else None
+    if not isinstance(records, dict):
+        return []
+    return [record for record in records.values() if isinstance(record, dict)]
+
+
+def _cell_block(doc: dict[str, Any]) -> dict[str, Any] | None:
+    """The ``cell_instance`` object when ``doc`` describes one physical cell."""
+    for record in _records(doc):
+        cell = record.get("cell_instance")
+        if isinstance(cell, dict):
+            return cell
+    return None
+
+
+def _spec_iri(value: Any) -> str | None:
+    """A cell's specification IRI, in the ``spec/`` namespace.
+
+    Cells published before specifications had their own namespace name them
+    under ``cell/``. The uid is the same, so the IRI is rewritten.
+    """
+    if not isinstance(value, str) or not value:
+        return None
+    return value.replace("://w3id.org/battinfo/cell/", "://w3id.org/battinfo/spec/")
+
+
+def _product_block(doc: dict[str, Any]) -> dict[str, Any]:
+    """The first ``cell_spec`` (or older ``product``) object of the record, else ``{}``."""
+    for record in _records(doc):
+        for key in ("cell_spec", "product"):
+            product = record.get(key)
             if isinstance(product, dict):
                 return product
     return {}
 
 
 def _specs_block(doc: dict[str, Any]) -> dict[str, Any]:
-    """The record's ``specs`` object (registry exports one per record), else ``{}``."""
-    records = doc.get("battinfo_records")
-    if isinstance(records, dict):
-        for record in records.values():
-            specs = record.get("specs") if isinstance(record, dict) else None
+    """The record's ``properties`` (or older ``specs``) object, else ``{}``."""
+    for record in _records(doc):
+        for key in ("properties", "specs"):
+            specs = record.get(key)
             if isinstance(specs, dict) and specs:
                 return specs
     specs = doc.get("specs")

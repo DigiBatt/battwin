@@ -1,0 +1,609 @@
+"""Tests for the database access interface (:mod:`battwin.genome`).
+
+The records mirror the shapes a registry serves: a record on its own, and a
+JSON-LD document whose ``@graph`` holds the record. No test performs network
+I/O -- the record loader and the file download are injected.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import json
+import urllib.error
+from dataclasses import replace
+from email.message import Message
+from pathlib import Path
+
+import pytest
+
+import battwin.battinfo as battinfo_module
+from battwin import (
+    ModelBinding,
+    cli,
+    fetch_dataset,
+    load_dataset,
+    load_parameters,
+    new_envelope,
+    pull,
+    read_bdf,
+    validate_dict,
+    write_bdf,
+    write_records,
+)
+from battwin.genome import data_files
+from battwin.sim import SimulationResult
+
+BASE = "https://w3id.org/battinfo"
+CELL = f"{BASE}/cell/aaaa-aaaa-aaaa-aaaa"
+SPEC = f"{BASE}/spec/bbbb-bbbb-bbbb-bbbb"
+MEASURED = f"{BASE}/dataset/cccc-cccc-cccc-cccc"
+PHOTO = f"{BASE}/dataset/dddd-dddd-dddd-dddd"
+SIMULATED = f"{BASE}/dataset/eeee-eeee-eeee-eeee"
+PARAMETERS = f"{BASE}/dataset/ffff-ffff-ffff-ffff"
+FILES = "https://files.example.org"
+
+CSV = b"Test Time / s,Voltage / V,Current / A,Step\n0,4.1,-1,rest\n10,4.0,-1,rest\n"
+BPX = {"Header": {"BPX": "1.1.0", "Model": "DFN"}, "Parameterisation": {}}
+BPX_FILE = json.dumps({"@context": {}, "Metadata": {"license": "x"}, **BPX}).encode()
+
+
+def _dataset(title: str, source_type: str, *files: dict) -> dict:
+    return {
+        "title": title,
+        "battinfo_records": {
+            "dataset": {"dataset": {"name": title}, "provenance": {"source_type": source_type}}
+        },
+        "distributions": list(files),
+    }
+
+
+RECORDS: dict[str, dict] = {
+    CELL: {
+        "@id": CELL,
+        "title": "Example cell 1",
+        "metadata": {"manufacturer": "Example Maker", "model": "EX-5", "chemistry": "Li-ion"},
+        "battinfo_records": {
+            "cell": {
+                "cell_instance": {
+                    "id": CELL,
+                    "serial_number": "EX-5-0001",
+                    # The namespace specifications had before they got their own.
+                    "cell_spec_id": f"{BASE}/cell/bbbb-bbbb-bbbb-bbbb",
+                }
+            }
+        },
+        "relatedResources": [
+            {"relationship": "hasDataset", "resource_type": "dataset", "canonical_iri": MEASURED},
+            {"relationship": "hasDataset", "resource_type": "dataset", "canonical_iri": PHOTO},
+            {"relationship": "isInstanceOf", "resource_type": "cell_spec", "canonical_iri": SPEC},
+        ],
+    },
+    SPEC: {
+        "@context": {},
+        "@graph": [
+            {"@id": SPEC, "@type": "BatteryCellSpecification"},
+            {
+                "@id": SPEC,
+                "title": "Example Maker EX-5",
+                "metadata": {"manufacturer": "Example Maker", "format": "cylindrical"},
+                "battinfo_records": {
+                    "cell_spec": {
+                        "cell_spec": {"name": "Example Maker EX-5", "model": "EX-5"},
+                        "properties": {
+                            "nominal_capacity": {"value": 5000, "unit": "mAh"},
+                            "nominal_voltage": {"value": 3.6, "unit": "V"},
+                        },
+                    }
+                },
+            },
+        ],
+    },
+    MEASURED: _dataset(
+        "Rate test",
+        "measurement",
+        {"title": "raw", "access_url": f"{FILES}/raw.csv", "checksum_sha256": "0" * 64},
+        {"title": "plot", "access_url": f"{FILES}/plot.json", "role": "plot_data"},
+        {"title": "bdf", "access_url": f"{FILES}/rate.bdf.csv", "role": "bdf"},
+    ),
+    PHOTO: _dataset("Photo", "lab", {"title": "photo", "access_url": f"{FILES}/cell.jpg"}),
+    SIMULATED: _dataset(
+        "Virtual discharge",
+        "simulation",
+        {
+            "title": "data",
+            "access_url": f"{FILES}/api/virtual.csv/content",
+            "role": "processed",
+            "checksum_sha256": hashlib.sha256(CSV).hexdigest(),
+        },
+    ),
+    PARAMETERS: {
+        "title": "Example parameter set",
+        "battinfo_records": {"parameter_set": {"parameter_set": {}}},
+        "distributions": [
+            {"access_url": f"{FILES}/old.json", "role": "source", "conforms_to": "BPX 0.5"},
+            {"access_url": f"{FILES}/new.json", "role": "runnable", "conforms_to": "BPX 1.1.0"},
+        ],
+    },
+}
+
+
+def _fetch(iri: str) -> dict:
+    return json.loads(json.dumps(RECORDS[iri]))
+
+
+def _download(url: str) -> bytes:
+    return {f"{FILES}/new.json": BPX_FILE}.get(url, CSV)
+
+
+# -- pull --------------------------------------------------------------------
+
+
+def test_pull_from_a_cell_links_identity_specification_and_datasets():
+    twin = pull(CELL, fetch=_fetch)
+    assert twin.identity.battinfo_iri == CELL
+    assert twin.identity.serial_number == "EX-5-0001"
+    assert twin.specification is not None
+    assert twin.specification.battinfo_record == SPEC
+    # Stated by the specification record only.
+    assert twin.specification.nominal_capacity_ah == 5.0
+    assert twin.specification.form_factor == "cylindrical"
+    assert [(d.uri, d.kind, d.role) for d in twin.data] == [
+        (MEASURED, "bdf", "measurement"),
+        (PHOTO, "other", "lab"),
+    ]
+    assert validate_dict(twin.to_dict()) == []
+
+
+def test_pull_from_a_specification_reads_the_record_inside_the_graph():
+    twin = pull(SPEC, fetch=_fetch)
+    assert twin.identity.label == "Example Maker EX-5"
+    assert twin.identity.battinfo_iri is None
+    assert twin.specification is not None
+    assert twin.specification.battinfo_record == SPEC
+    assert twin.specification.nominal_capacity_ah == 5.0
+    assert twin.specification.nominal_voltage_volt == 3.6
+    assert twin.data == []
+
+
+def test_pull_adds_named_datasets_and_parameters_once():
+    twin = pull(CELL, datasets=[SIMULATED, MEASURED], parameters=PARAMETERS, fetch=_fetch)
+    assert [d.uri for d in twin.data] == [MEASURED, PHOTO, SIMULATED]
+    assert twin.data[-1].role == "simulation"
+    assert [(m.kind, m.name, m.source) for m in twin.models] == [
+        ("bpx", "Example parameter set", PARAMETERS)
+    ]
+
+
+def test_pull_can_leave_the_datasets_out():
+    assert pull(CELL, datasets=False, fetch=_fetch).data == []
+
+
+def test_pull_refuses_an_answer_without_a_record():
+    with pytest.raises(ValueError, match="holds no BattINFO record"):
+        pull(CELL, fetch=lambda iri: {"detail": "Resource not found."})
+
+
+def test_pull_refuses_a_dataset_as_parameters():
+    with pytest.raises(ValueError, match="no BPX file"):
+        pull(CELL, parameters=MEASURED, fetch=_fetch)
+
+
+def test_pull_reads_the_rest_api_shape():
+    record = _fetch(CELL)
+    rest = {
+        "title": record["title"],
+        "metadata": record["metadata"],
+        "semantic_payload": {"battinfo_records": record["battinfo_records"]},
+        "related_resources": record["relatedResources"][:1],
+    }
+    twin = pull(CELL, fetch=lambda iri: rest if iri == CELL else _fetch(iri))
+    assert twin.identity.battinfo_iri == CELL
+    assert [d.uri for d in twin.data] == [MEASURED]
+
+
+def test_cli_pull(tmp_path, monkeypatch):
+    monkeypatch.setattr("battwin.genome.fetch_battinfo_record", _fetch)
+    out = tmp_path / "cell.twin.json"
+    assert cli.main(["pull", CELL, "--parameters", PARAMETERS, "-o", str(out)]) == 0
+    doc = json.loads(out.read_text(encoding="utf-8"))
+    assert doc["identity"]["battinfo_iri"] == CELL
+    assert doc["models"][0]["source"] == PARAMETERS
+
+
+# -- files -------------------------------------------------------------------
+
+
+def test_load_dataset_takes_the_bdf_file_and_renames_its_columns():
+    columns = load_dataset(MEASURED, fetch=_fetch, download=_download)
+    # The text column is left out, the numeric ones get their BDF names.
+    assert columns == {
+        "test_time_second": [0.0, 10.0],
+        "voltage_volt": [4.1, 4.0],
+        "current_ampere": [-1.0, -1.0],
+    }
+
+
+def test_load_dataset_finds_the_file_behind_a_content_url():
+    assert load_dataset(SIMULATED, fetch=_fetch, download=_download)["voltage_volt"] == [4.1, 4.0]
+
+
+def test_a_file_that_does_not_match_its_record_is_refused(tmp_path):
+    with pytest.raises(ValueError, match="SHA-256"):
+        fetch_dataset(SIMULATED, tmp_path, fetch=_fetch, download=lambda url: CSV + b"20,3.9,-1,\n")
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_fetch_dataset_names_the_file_after_its_url(tmp_path):
+    path = fetch_dataset(SIMULATED, tmp_path / "data", fetch=_fetch, download=_download)
+    assert path.name == "virtual.csv"
+    assert path.read_bytes() == CSV
+
+
+def test_load_dataset_without_a_time_series():
+    with pytest.raises(ValueError, match="no BDF time series"):
+        load_dataset(PHOTO, fetch=_fetch, download=_download)
+
+
+def test_load_parameters_prefers_the_runnable_copy_and_drops_file_metadata():
+    assert load_parameters(PARAMETERS, fetch=_fetch, download=_download) == BPX
+
+
+def test_files_listed_in_the_record_body_are_found_and_merged():
+    digest = hashlib.sha256(BPX_FILE).hexdigest()
+    body = {
+        "content_url": f"{FILES}/new.json",
+        "encoding_format": "application/json",
+        "role": "source",
+        "conforms_to": "BPX 1.1.0",
+        "checksum": {"algorithm": "sha256", "value": digest},
+    }
+    record = {
+        "battinfo_records": {"parameter_set": {"parameter_set": {"distributions": [body]}}},
+        "distributions": [{"title": "beside", "access_url": f"{FILES}/new.json"}],
+    }
+    for listed in ([], record["distributions"]):
+        answer = {**record, "distributions": listed}
+        (file,) = data_files(PARAMETERS, fetch=lambda iri: answer)
+        assert (file.role, file.sha256, file.conforms_to) == ("source", digest, "BPX 1.1.0")
+        assert load_parameters(PARAMETERS, fetch=lambda iri: answer, download=_download) == BPX
+
+
+def test_bdf_files_round_trip(tmp_path):
+    columns = {
+        "test_time_second": [0.0, 1.5],
+        "voltage_volt": [4.2, 4.1],
+        "current_ampere": [0, -2],
+    }
+    assert read_bdf(write_bdf(columns, tmp_path / "a.bdf.csv")) == columns
+
+
+def test_write_bdf_needs_the_three_required_columns(tmp_path):
+    with pytest.raises(ValueError, match="current_ampere"):
+        write_bdf({"test_time_second": [0.0], "voltage_volt": [4.2]}, tmp_path / "a.bdf.csv")
+
+
+def test_read_bdf_accepts_a_legacy_code_page(tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_bytes(
+        "Test Time / s,Voltage / V,Current / A,Ambient Temperature / °C\n0,4,0,25\n".encode(
+            "cp1252"
+        )
+    )
+    assert read_bdf(path)["ambient_temperature_celsius"] == [25.0]
+
+
+# -- a busy registry ---------------------------------------------------------
+
+
+class _Answer:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def read(self) -> bytes:
+        return self.body
+
+    def __enter__(self) -> "_Answer":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def _http_error(code: int, retry_after: str | None = None) -> urllib.error.HTTPError:
+    headers = Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError("https://example.org", code, "busy", headers, None)
+
+
+def _answers(monkeypatch, *answers):
+    waits: list[float] = []
+    queue = list(answers)
+
+    def urlopen(request, timeout):
+        answer = queue.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return _Answer(answer)
+
+    monkeypatch.setattr(battinfo_module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(battinfo_module.time, "sleep", waits.append)
+    return waits
+
+
+def test_a_busy_registry_is_asked_again(monkeypatch):
+    waits = _answers(monkeypatch, _http_error(429, "7"), _http_error(503), b'{"title": "x"}')
+    assert battinfo_module.fetch_battinfo_record(CELL) == {"title": "x"}
+    assert waits == [7.0, 4.0]
+
+
+def test_a_wait_is_never_longer_than_a_minute(monkeypatch):
+    waits = _answers(monkeypatch, _http_error(429, "86400"), b"{}")
+    battinfo_module.fetch_battinfo_record(CELL)
+    assert waits == [60.0]
+
+
+def test_other_errors_are_not_retried(monkeypatch):
+    waits = _answers(monkeypatch, _http_error(404))
+    with pytest.raises(urllib.error.HTTPError):
+        battinfo_module.fetch_battinfo_record(CELL)
+    assert waits == []
+
+
+# -- write_records -----------------------------------------------------------
+
+needs_battinfo = pytest.mark.skipif(
+    importlib.util.find_spec("battinfo") is None,
+    reason="writing records needs battwin[records] (battinfo)",
+)
+RESULT = SimulationResult(
+    columns={
+        "test_time_second": [0.0, 10.0],
+        "voltage_volt": [4.1, 4.0],
+        "current_ampere": [-5.0, -5.0],
+    },
+    model="Example parameter set (DFN)",
+    software="PyBaMM 0.0",
+    profile={"kind": "experiment", "source": None, "steps": ["Discharge at 1C until 2.5 V"]},
+    initial_soc=1.0,
+    ambient_celsius=25.0,
+    period_s=10.0,
+    parameters=PARAMETERS,
+    mesh={"x_n": 20},
+    parameters_sha256="0" * 64,
+)
+OTHER_OUTPUT = replace(RESULT, columns={**RESULT.columns, "voltage_volt": [4.1, 3.9]})
+
+
+def _cell_twin(cell: str = CELL):
+    twin = new_envelope(label="Cell 1", twin_id="urn:uuid:00000000-0000-4000-8000-000000000000")
+    identity = twin.identity.model_copy(update={"battinfo_iri": cell})
+    return twin.model_copy(update={"identity": identity})
+
+
+def _write(tmp_path, result=RESULT, twin=None, name="Virtual 1C discharge", **options):
+    options.setdefault("kind", "rate_capability")
+    return write_records(twin or _cell_twin(), result, folder=tmp_path, name=name, **options)
+
+
+def _records(written) -> dict[str, dict]:
+    folder = written.folder / ".battinfo" / "records"
+    return {p.parent.name: json.loads(p.read_text("utf-8")) for p in folder.rglob("*.json")}
+
+
+def test_records_need_a_physical_cell(tmp_path):
+    pytest.importorskip("battinfo")
+    with pytest.raises(ValueError, match="names no physical cell"):
+        write_records(new_envelope(label="No cell"), RESULT, folder=tmp_path, name="Run")
+
+
+def test_battwin_sends_nothing_and_handles_no_key():
+    package = Path(battinfo_module.__file__).parent
+    source = "".join(path.read_text("utf-8") for path in package.glob("*.py"))
+    for word in (".submit(", ".upload(", "api_key", "API_KEY", "credential", "boto3", "os.environ"):
+        assert word not in source, word
+
+
+@needs_battinfo
+def test_a_run_is_written_as_valid_records_and_linked(tmp_path):
+    import battinfo
+
+    twin = pull(CELL, parameters=PARAMETERS, fetch=_fetch)
+    written = _write(
+        tmp_path,
+        twin=twin,
+        contributors=[{"type": "Person", "name": "Jane Doe"}],
+        funding={"type": "Grant", "identifier": "000000000"},
+        based_on=[MEASURED],
+    )
+    records = _records(written)
+    test, data = records["test"], records["dataset"]
+    assert test["provenance"]["source_type"] == data["provenance"]["source_type"] == "simulation"
+    assert test["test"]["cell_id"] == CELL
+    assert test["test"]["instrument_name"] == "PyBaMM 0.0"
+    assert test["test"]["status"] == "completed"
+    assert data["dataset"]["about"] == [CELL, written.test_iri]
+    assert data["dataset"]["is_based_on"] == [PARAMETERS, MEASURED]
+    for record in (test, data):
+        assert record["contributor"] == [{"type": "Person", "name": "Jane Doe"}]
+        assert record["funding"]["identifier"] == "000000000"
+        assert battinfo.validate_record(record, policy="strict").errors == []
+
+    # The files are the result, the twin as it ran and everything the run was given.
+    series, envelope, run = written.files
+    assert read_bdf(series) == RESULT.columns
+    assert json.loads(envelope.read_text("utf-8")) == twin.to_dict()
+    assert json.loads(run.read_text("utf-8")) == {
+        "model": "Example parameter set (DFN)",
+        "software": "PyBaMM 0.0",
+        "parameters": PARAMETERS,
+        "parameters_sha256": "0" * 64,
+        "mesh": {"x_n": 20},
+        "initial_soc": 1.0,
+        "ambient_celsius": 25.0,
+        "period_s": 10.0,
+        "completed": True,
+        "profile": RESULT.profile,
+    }
+    digests = [hashlib.sha256(path.read_bytes()).hexdigest() for path in written.files]
+    stated = data["dataset"]["distributions"]
+    assert [item["checksum"]["value"] for item in stated] == digests
+    assert all(digest[:12] in path.name for digest, path in zip(digests, written.files))
+
+    # The next twin version links the new dataset, once.
+    assert written.twin.version.previous == twin.content_hash()
+    assert written.twin.data[-1].uri == written.dataset_iri
+    assert written.twin.data[-1].role == "simulation"
+    again = _write(tmp_path, twin=written.twin)
+    assert [link.uri for link in again.twin.data] == [link.uri for link in written.twin.data]
+
+
+@needs_battinfo
+def test_the_identifiers_of_a_known_run_stay_the_same(tmp_path):
+    # Published records depend on these. If this fails, unchanged runs would be
+    # published again under new identifiers.
+    written = _write(tmp_path)
+    assert written.test_iri.rsplit("/", 1)[1] == "j4qy-adbx-4p7a-tsh9"
+    assert written.dataset_iri.rsplit("/", 1)[1] == "t6bf-6zgy-3agp-c73w"
+
+
+@needs_battinfo
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"initial_soc": 0.5},
+        {"ambient_celsius": 10.0},
+        {"period_s": 1.0},
+        {"model": "Example parameter set (SPM)"},
+        {"software": "PyBaMM 0.1"},
+        {"parameters": MEASURED},
+        {"parameters_sha256": "1" * 64},
+        {"mesh": {"x_n": 30}},
+        {"profile": {**RESULT.profile, "steps": ["Rest for 1 hour"]}},
+    ],
+)
+def test_another_run_gets_records_of_its_own(tmp_path, change):
+    first, other = _write(tmp_path), _write(tmp_path, replace(RESULT, **change))
+    assert first.test_iri != other.test_iri
+    assert first.dataset_iri != other.dataset_iri
+    assert first.folder != other.folder
+
+
+@needs_battinfo
+def test_a_repeated_run_keeps_its_records_and_never_reuses_a_file_name(tmp_path):
+    first = _write(tmp_path)
+    kept = {path: path.read_bytes() for path in first.files}
+    second = _write(tmp_path, OTHER_OUTPUT)
+    assert (second.test_iri, second.dataset_iri) == (first.test_iri, first.dataset_iri)
+    assert second.files[0].name != first.files[0].name
+    assert {path: path.read_bytes() for path in first.files} == kept
+
+
+@needs_battinfo
+def test_both_forms_of_a_cell_iri_name_one_run(tmp_path):
+    old = _write(tmp_path / "old")
+    new = _write(tmp_path / "new", twin=_cell_twin(CELL.replace("/cell/", "/id/1001/cell/")))
+    assert old.dataset_iri == new.dataset_iri
+
+
+@needs_battinfo
+def test_the_stored_twin_is_the_one_that_ran(tmp_path):
+    started_from = _cell_twin()
+    result = replace(RESULT, twin=started_from)
+    first = _write(tmp_path, result, twin=started_from)
+    again = _write(tmp_path, result, twin=first.twin)
+    assert again.files[1] == first.files[1]
+
+
+@needs_battinfo
+def test_a_folder_with_foreign_records_is_refused(tmp_path):
+    written = _write(tmp_path)
+    foreign = written.folder / ".battinfo" / "records" / "dataset" / "dataset-other.json"
+    foreign.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="not part of this run"):
+        _write(tmp_path)
+
+
+@needs_battinfo
+@pytest.mark.parametrize(
+    ("columns", "message"),
+    [
+        ({"voltage_volt": []}, "no values for voltage_volt"),
+        ({"voltage_volt": [4.1, float("nan")]}, "missing or infinite values in voltage_volt"),
+        ({"state_of_charge": [1.0, float("inf")]}, "infinite values in state_of_charge"),
+        ({"test_time_second": [10.0, 0.0]}, "run backwards"),
+    ],
+)
+def test_an_unusable_result_is_refused(tmp_path, columns, message):
+    with pytest.raises(ValueError, match=message):
+        _write(tmp_path, replace(RESULT, columns={**RESULT.columns, **columns}))
+    assert list(tmp_path.iterdir()) == []
+
+
+@needs_battinfo
+def test_a_run_that_stopped_early_is_recorded_as_aborted(tmp_path):
+    written = _write(tmp_path, replace(RESULT, completed=False, warnings=["The run stopped."]))
+    assert _records(written)["test"]["test"]["status"] == "aborted"
+
+
+@needs_battinfo
+def test_a_name_without_latin_letters_still_names_files(tmp_path):
+    written = _write(tmp_path, name="\u8bd5\u9a8c")
+    assert written.folder.name.startswith("run-")
+    assert all(path.name.startswith("run-") for path in written.files)
+
+
+@needs_battinfo
+def test_battinfo_uploads_this_run_only_and_replaces_nothing(tmp_path, monkeypatch):
+    """BattINFO's own upload, with a file store in memory and no network."""
+    boto3 = pytest.importorskip("boto3")
+    import battinfo
+
+    stored: dict[str, tuple[bytes, str]] = {}
+    overwritten: list[str] = []
+
+    class Missing(Exception):
+        pass
+
+    class Store:
+        class exceptions:
+            ClientError = Missing
+
+        def head_object(self, Bucket, Key):
+            if Key not in stored:
+                raise Missing(Key)
+            return {"Metadata": {"sha256": stored[Key][1]}}
+
+        def upload_file(self, path, bucket, key, ExtraArgs=None, Config=None):
+            overwritten.extend([key] if key in stored else [])
+            stored[key] = (Path(path).read_bytes(), ExtraArgs["Metadata"]["sha256"])
+
+    for name in ("R2_ENDPOINT", "R2_PUBLIC_BASE_URL", "BATTINFO_REGISTRY_URL"):
+        monkeypatch.setenv(name, "https://files.invalid")
+    for name in ("R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET"):
+        monkeypatch.setenv(name, "unused")
+    monkeypatch.setattr(boto3, "client", lambda *args, **options: Store())
+
+    (tmp_path / "private.csv").write_text("not part of the run", encoding="utf-8")
+    twin = _cell_twin()
+    first = _write(tmp_path, twin=twin)
+    battinfo.workspace(first.folder).upload()
+    assert sorted(key.rsplit("/", 1)[1] for key in stored) == sorted(f.name for f in first.files)
+    placed = _records(first)["dataset"]
+
+    # Written again unchanged, the record keeps its addresses and its dates.
+    assert _records(_write(tmp_path, twin=twin))["dataset"] == placed
+
+    # A new version of the result adds files and leaves the earlier ones alone.
+    before = dict(stored)
+    battinfo.workspace(_write(tmp_path, OTHER_OUTPUT, twin=twin).folder).upload()
+    assert overwritten == []
+    assert {key: stored[key] for key in before} == before
+    assert len(stored) == len(before) + 1
+
+
+def test_model_bindings_of_a_pulled_twin_are_references():
+    (model,) = pull(CELL, parameters=PARAMETERS, fetch=_fetch).models
+    assert isinstance(model, ModelBinding)
+    assert model.inline is None

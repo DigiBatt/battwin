@@ -1,0 +1,116 @@
+# Exchange data with a battery database
+
+A twin can be built from the records of a linked battery database such as the [Battery Genome](https://www.battery-genome.org), run on profiles from several sources, and its results written as records of their own. This page goes through the steps. Every `<uid>` stands for the identifier of a record.
+
+Reading works with a plain `pip install battwin` and needs no account. Simulating needs `battwin[sim]`, and writing records needs `battwin[records]` on Python 3.11 or newer. battwin never submits anything and never asks for a key.
+
+## Pull a twin
+
+```python
+from battwin import pull, save
+
+twin = pull(
+    "https://w3id.org/battinfo/cell/<uid>",
+    parameters="https://w3id.org/battinfo/dataset/<uid>",
+)
+save(twin, "cell.twin.json")
+```
+
+The same from the command line:
+
+```bash
+battwin pull https://w3id.org/battinfo/cell/<uid> \
+    --parameters https://w3id.org/battinfo/dataset/<uid> -o cell.twin.json
+```
+
+The twin refers to the records and copies none of them:
+
+- `identity.battinfo_iri` is the physical cell, `specification.battinfo_record` its product specification;
+- `data` links each dataset measured on the cell, with `role` telling `measurement` from `simulation` and `kind` saying whether it holds a BDF time series;
+- `models` binds each BPX parameter set named with `parameters`.
+
+A cell record lists the datasets that were known when it was published. Link a newer one by passing its IRI, as `datasets=["https://..."]` or `--dataset`. `datasets=False` links none.
+
+You can also pull from a specification. Such a twin describes a product and not one cell, so it has no measurements and its results cannot be written back.
+
+## Load what the twin links
+
+```python
+from battwin import load_dataset, load_parameters
+
+measured = load_dataset(twin.data[0].uri)        # {"test_time_second": [...], "voltage_volt": [...], ...}
+bpx = load_parameters(twin.models[0].source)     # the BPX document
+```
+
+Files are checked against the SHA-256 in their record when it states one. `fetch_dataset(iri, folder)` saves the file instead, which is the way to get at Parquet files. A busy registry is asked again a few times before the call gives up.
+
+## Run it
+
+`battwin.sim.simulate` runs the model a twin binds, a BPX parameter set or an [ECM Parameter Set](../reference/ecm-ps.md). The profile can come from three places:
+
+```python
+from battwin.sim import simulate, steps_from_bmgen
+
+# A virtual test, as PyBaMM experiment steps.
+result = simulate(twin, ["Discharge at 1C until 2.5 V", "Rest for 30 minutes"])
+
+# The program a cycler ran, written with bmgen and exported as JSON.
+steps = steps_from_bmgen(program, nominal_capacity_ah=5.0)
+result = simulate(twin, steps, initial_soc=0.3)
+
+# A recorded current, in the BDF sign convention (positive charges the cell).
+result = simulate(twin, measured, initial_soc=0.5, profile_source="https://w3id.org/battinfo/dataset/<uid>")
+```
+
+`result.columns` has BDF names and signs, so it compares directly with a measured dataset. `result.warnings` says when a run stopped early and when something in the parameter set was read in a particular way. Check it before you use the numbers.
+
+A BPX set runs isothermally at `ambient_celsius`. A step that `steps_from_bmgen` cannot translate raises an error, so a virtual test never quietly differs from the physical one.
+
+## Write the result as records
+
+```python
+from battwin import write_records
+
+written = write_records(
+    twin,
+    result,
+    folder="virtual-tests",
+    name="Virtual rate test, cell 1",
+    kind="rate_capability",
+)
+print(written.folder, written.dataset_iri)
+save(written.twin, "cell.v2.twin.json")
+```
+
+This writes a test record and a dataset record about the same cell as the measurements. Both say `source_type: simulation`. The dataset has three files:
+
+| File | Content |
+|---|---|
+| `*.bdf.csv` | the simulated time series |
+| `*.twin.json` | the twin as it was when it ran |
+| `*.run.json` | model, parameters, software, mesh, starting state of charge, temperature and profile |
+
+Together they are enough to repeat the run from the records alone. `written.twin` is the next version of the twin, with the new dataset linked.
+
+Nothing leaves your machine. Each run gets a folder of its own, and the files in it are named after their content.
+
+The identifiers are made from what defines the run. Change the profile, the parameters or the starting state of charge, and the run gets new records. Write the same run again, and the records keep their identifiers, so a registry stores the result as a new version beside the earlier one.
+
+A result with missing values is refused. A run that stopped before the end of its profile is recorded as `aborted`.
+
+## Submit the records
+
+battwin does not submit. Sending records to a registry takes a publisher key, and files need write access to its storage, so this is a separate step for the person who holds them. It uses [BattINFO](https://github.com/BIG-MAP/BattINFO) (`pip install "battinfo[storage]"`) on the folder of one run:
+
+```python
+import battinfo
+
+battinfo.workspace(written.folder).upload()
+battinfo.workspace(written.folder).submit(submit_all=True)
+```
+
+The folder is opened a second time on purpose: after an upload, BattINFO 0.8 submits only the records that the upload changed. By default a submission waits for review. Look at the records in `written.folder` before you send them.
+
+```{warning}
+Files are public as soon as they are uploaded, also when the record still waits for review. Treat a waiting record as readable by others unless your registry says otherwise, and do not use either for confidential data.
+```

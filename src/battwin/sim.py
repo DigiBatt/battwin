@@ -1,4 +1,9 @@
-"""Run a twin's ECM model binding in PyBaMM (the ``battwin[sim]`` extra).
+"""Run a twin's model bindings in PyBaMM (the ``battwin[sim]`` extra).
+
+:func:`simulate` runs whichever model the twin binds, a BPX parameter set or an
+ECM Parameter Set, on a profile from any of three origins: PyBaMM experiment
+steps, a measured or recorded current over time, or a cycler program written
+with bmgen (:func:`steps_from_bmgen`). The rest of this module is the ECM side.
 
 This is the execution half of the ECM story: :mod:`battwin.ecm` checks that a
 binding's payload is a well-formed ECM Parameter Set; this module turns that
@@ -27,11 +32,25 @@ errors:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-__all__ = ["TheveninBuild", "build_thevenin", "run_experiment"]
+if TYPE_CHECKING:
+    from .envelope import ModelBinding, TwinEnvelope
+
+__all__ = [
+    "SimulationResult",
+    "TheveninBuild",
+    "build_thevenin",
+    "run_experiment",
+    "simulate",
+    "steps_from_bmgen",
+]
 
 logger = logging.getLogger(__name__)
 
@@ -287,3 +306,337 @@ def run_experiment(
             float(v) for v in solution["Cell temperature [degC]"].entries
         ],
     }
+
+
+@dataclass(frozen=True)
+class SimulationResult:
+    """A finished run: BDF-named columns and what is needed to repeat it."""
+
+    columns: dict[str, list[float]]
+    model: str
+    software: str
+    profile: dict[str, Any]
+    initial_soc: float
+    ambient_celsius: float
+    #: Output interval of experiment steps; ``None`` for a current profile.
+    period_s: float | None = None
+    #: IRI or path of the parameter set, when the model is bound by reference.
+    parameters: str | None = None
+    warnings: list[str] = field(default_factory=list)
+    #: False when the run stopped before the end of its profile.
+    completed: bool = True
+    #: Mesh points of a physics-based model; ``None`` for an equivalent circuit.
+    mesh: dict[str, int] | None = None
+    #: SHA-256 of the parameter document the model was built from.
+    parameters_sha256: str | None = None
+    #: The twin the run started from.
+    twin: TwinEnvelope | None = None
+
+
+def simulate(
+    twin: TwinEnvelope,
+    profile: Sequence[str] | Mapping[str, Sequence[float]],
+    *,
+    model: str | None = None,
+    initial_soc: float = 1.0,
+    ambient_celsius: float = 25.0,
+    period_s: float = 10.0,
+    base_dir: str | Path = ".",
+    var_pts: Mapping[str, int] | None = None,
+    profile_source: str | None = None,
+) -> SimulationResult:
+    """Run a model the twin binds on ``profile``.
+
+    ``profile`` is a list of PyBaMM experiment steps (``"Discharge at 1C until
+    2.5 V"``), or columns with ``test_time_second`` and ``current_ampere`` in the
+    BDF sign convention (positive charges the cell), as :func:`battwin.read_bdf`
+    and :func:`battwin.load_dataset` return them.
+
+    ``model`` names the binding to run and may be left out when the twin has
+    one. A BPX set runs as the model its header asks for (DFN, SPMe or SPM), an
+    ECM Parameter Set as a Thevenin model. The cell is isothermal at
+    ``ambient_celsius`` in a BPX run.
+
+    ``initial_soc`` is where the run starts. ``period_s`` is the output interval
+    of experiment steps; a current profile is returned at its own times.
+    ``profile_source`` is the IRI a recorded profile came from, kept with the
+    result. Files a binding names by relative path are read from ``base_dir``.
+    """
+    pybamm = _require_pybamm()
+    binding = _binding(twin, model)
+    document = _payload(binding, Path(base_dir))
+    warnings: list[str] = []
+    completed = True
+
+    steps: list[str] | None = None
+    current: tuple[Any, Any] | None = None
+    if isinstance(profile, Mapping):
+        current = _current_profile(profile, warnings)
+        described: dict[str, Any] = {
+            "kind": "current",
+            "source": profile_source,
+            "test_time_second": [float(v) for v in current[0]],
+            "current_ampere": [-float(v) for v in current[1]],
+        }
+    else:
+        steps = list(profile)
+        if not steps or not all(isinstance(step, str) for step in steps):
+            raise ValueError("a profile is a list of experiment steps or a table of current")
+        described = {"kind": "experiment", "source": profile_source, "steps": steps}
+
+    solve_options: dict[str, Any] = {}
+    if binding.kind == "bpx":
+        pybamm_model, values, label = _bpx_model(pybamm, document, ambient_celsius, warnings)
+        solve_options["initial_soc"] = initial_soc
+        points = {"x_n": 20, "x_s": 20, "x_p": 20, "r_n": 30, "r_p": 30, **(var_pts or {})}
+        voltage, temperature, soc = "Voltage [V]", None, None
+    else:
+        build = build_thevenin(document, initial_soc=initial_soc, ambient_celsius=ambient_celsius)
+        pybamm_model, values, label = build.model, build.parameter_values, "Thevenin"
+        warnings += build.warnings
+        points = None
+        voltage, temperature, soc = "Voltage [V]", "Cell temperature [degC]", "SoC"
+
+    settings: dict[str, Any] = {"parameter_values": values}
+    if points:
+        settings["var_pts"] = points
+    if steps is not None:
+        settings["experiment"] = pybamm.Experiment(steps, period=f"{period_s} seconds")
+        solution = pybamm.Simulation(pybamm_model, **settings).solve(**solve_options)
+        if len(solution.cycles) < len(steps):
+            completed = False
+            warnings.append(
+                f"The run stopped after {len(solution.cycles)} of {len(steps)} steps: "
+                f"{solution.termination}."
+            )
+    else:
+        assert current is not None
+        times, load = current
+        values["Current function [A]"] = pybamm.Interpolant(
+            times, load, pybamm.t, name="profile", extrapolate=False
+        )
+        # The solver stops at every time of the profile, so no change of current is
+        # stepped over, and returns the solution there.
+        solution = pybamm.Simulation(pybamm_model, **settings).solve(
+            times, t_interp=times, **solve_options
+        )
+        reached = float(solution["Time [s]"].entries[-1])
+        if reached < times[-1] - 1e-6:
+            completed = False
+            warnings.append(
+                f"The run stopped at {reached:.0f} s of {times[-1]:.0f} s: {solution.termination}."
+            )
+
+    columns = {
+        "test_time_second": [float(v) for v in solution["Time [s]"].entries],
+        "voltage_volt": [float(v) for v in solution[voltage].entries],
+        # BDF sign: positive charges the cell; PyBaMM current is load-positive.
+        "current_ampere": [-float(v) for v in solution["Current [A]"].entries],
+    }
+    if steps is not None:
+        columns["step_index"] = _step_index(solution, columns["test_time_second"])
+    if soc is not None:
+        columns["state_of_charge"] = [float(v) for v in solution[soc].entries]
+    if temperature is not None:
+        columns["surface_temperature_celsius"] = [float(v) for v in solution[temperature].entries]
+    for warning in warnings:
+        logger.warning(warning)
+    return SimulationResult(
+        columns=columns,
+        model=f"{binding.name} ({label})",
+        software=f"PyBaMM {pybamm.__version__}",
+        profile=described,
+        initial_soc=float(initial_soc),
+        ambient_celsius=float(ambient_celsius),
+        period_s=float(period_s) if steps is not None else None,
+        parameters=binding.source,
+        warnings=warnings,
+        completed=completed,
+        mesh=points,
+        parameters_sha256=hashlib.sha256(
+            json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        twin=twin,
+    )
+
+
+def _binding(twin: TwinEnvelope, name: str | None) -> ModelBinding:
+    if name is not None:
+        for binding in twin.models:
+            if binding.name == name:
+                return binding
+        raise ValueError(f"the twin binds no model named {name!r}: {[m.name for m in twin.models]}")
+    if len(twin.models) != 1:
+        raise ValueError(
+            f"the twin binds {len(twin.models)} models; "
+            + ("pass model= with one of " if twin.models else "add one to run it ")
+            + str([m.name for m in twin.models])
+        )
+    return twin.models[0]
+
+
+def _payload(binding: ModelBinding, base_dir: Path) -> dict[str, Any]:
+    if binding.kind not in ("bpx", "custom"):
+        raise ValueError(f"cannot run a {binding.kind!r} binding, only BPX and ECM parameter sets")
+    if binding.inline is not None:
+        document = binding.inline
+    else:
+        source = binding.source or ""
+        if source.startswith(("https://", "http://")):
+            from .genome import load_parameters
+
+            document = load_parameters(source)
+        else:
+            document = json.loads((base_dir / source).read_text(encoding="utf-8"))
+    if binding.kind == "custom":
+        from .ecm import ecm_ps_problems
+
+        problems = ecm_ps_problems(document)
+        if problems:
+            raise ValueError(f"{binding.name!r} is not an ECM Parameter Set: {problems[0]}")
+    return document
+
+
+def _bpx_model(
+    pybamm: Any, document: dict[str, Any], ambient_celsius: float, warnings: list[str]
+) -> tuple[Any, Any, str]:
+    """The PyBaMM model and parameter values of a BPX document, isothermal."""
+    # A copy, because it is completed below and PyBaMM rewrites what it is given.
+    document = json.loads(json.dumps(document))
+    header = document.get("Header", {}).get("Model", "DFN")
+    parameterisation = document.get("Parameterisation", {})
+    entropic = "Entropic change coefficient [V.K-1]"
+    unstated = []
+    for name in ("Negative electrode", "Positive electrode"):
+        electrode = parameterisation.get(name)
+        if (
+            isinstance(electrode, dict)
+            and entropic not in electrode
+            and "Particle" not in electrode
+        ):
+            # Optional in BPX, required by PyBaMM. It only matters away from the
+            # reference temperature.
+            electrode[entropic] = 0.0
+            unstated.append(name.lower())
+    kelvin = 273.15 + float(ambient_celsius)
+    cell = parameterisation.get("Cell", {})
+    if unstated and abs(cell.get("Reference temperature [K]", kelvin) - kelvin) > 0.5:
+        warnings.append(
+            f"The parameter set states no entropic change for the {' and '.join(unstated)}; "
+            f"zero was used at {ambient_celsius:g} degC."
+        )
+    extra = parameterisation.get("User-defined", {})
+    resistance = extra.get("Contact resistance [Ohm]") if isinstance(extra, dict) else None
+    values = pybamm.ParameterValues.create_from_bpx_obj(document)
+    updates: dict[str, Any] = {
+        "Ambient temperature [K]": kelvin,
+        "Initial temperature [K]": kelvin,
+    }
+    models = {
+        "DFN": pybamm.lithium_ion.DFN,
+        "SPMe": pybamm.lithium_ion.SPMe,
+        "SPM": pybamm.lithium_ion.SPM,
+    }
+    if header not in models:
+        raise ValueError(f"cannot run a BPX set for model {header!r}, only {sorted(models)}")
+    # PyBaMM reads the values in the User-defined section, but a contact
+    # resistance has no effect until the model is told to include one.
+    options: dict[str, str] | None = None
+    if isinstance(resistance, (int, float)) and resistance > 0:
+        options = {"contact resistance": "true"}
+        warnings.append(
+            f"The model includes the contact resistance of {resistance * 1e3:.2f} mOhm from the "
+            "User-defined section."
+        )
+    try:
+        values.update(updates, check_already_exists=False)
+    except TypeError:  # PyBaMM 26.12 dropped the check and the argument
+        values.update(updates)
+    return models[header](options=options), values, header
+
+
+def _current_profile(
+    columns: Mapping[str, Sequence[float]], warnings: list[str]
+) -> tuple[Any, Any]:
+    """Times from zero and the current PyBaMM expects (positive discharges).
+
+    Cyclers and :func:`simulate` itself write a step boundary twice with one
+    time. Of rows that share a time, the last is kept.
+    """
+    import numpy as np  # a pybamm dependency
+
+    for name in ("test_time_second", "current_ampere"):
+        if name not in columns:
+            raise ValueError(f"a current profile needs the column {name}")
+    times = np.asarray(columns["test_time_second"], dtype=float)
+    load = -np.asarray(columns["current_ampere"], dtype=float)
+    if times.shape != load.shape or times.size < 2:
+        raise ValueError("time and current must have the same length, at least two rows")
+    if not (np.isfinite(times).all() and np.isfinite(load).all()):
+        raise ValueError("the current profile has missing values")
+    if (np.diff(times) < 0).any():
+        raise ValueError("the times of a current profile must not run backwards")
+    last = np.append(np.diff(times) > 0, True)
+    if not last.all():
+        warnings.append(
+            f"{int((~last).sum())} rows of the profile repeat a time and were left out."
+        )
+        times, load = times[last], load[last]
+    if times.size < 2:
+        raise ValueError("the times of a current profile must increase")
+    return times - times[0], load
+
+
+def _step_index(solution: Any, times: list[float]) -> list[float]:
+    """The 1-based number of the experiment step each output time belongs to."""
+    index: list[float] = []
+    for number, cycle in enumerate(solution.cycles, start=1):
+        index += [float(number)] * len(cycle["Time [s]"].entries)
+    if len(index) != len(times):  # pragma: no cover - depends on the solver's bookkeeping
+        raise RuntimeError("the step boundaries of the solution do not match its time axis")
+    return index
+
+
+def steps_from_bmgen(program: Mapping[str, Any], *, nominal_capacity_ah: float) -> list[str]:
+    """PyBaMM experiment steps for a cycler program in bmgen's JSON format.
+
+    The same program then drives the cycler and the twin. Rates become
+    currents through ``nominal_capacity_ah``, as they do on the cycler. bmgen
+    counts discharge current as positive. Charge, discharge, rest and
+    constant-voltage steps are translated; anything else raises, so that a
+    virtual test never silently differs from the physical one.
+    """
+    steps: list[str] = []
+    for block in program.get("instructions", []):
+        once = [_bmgen_step(item, nominal_capacity_ah) for item in block.get("sequence", [])]
+        steps += once * int(block.get("repeat") or 1)
+    if not steps:
+        raise ValueError("the program has no steps")
+    return steps
+
+
+def _bmgen_step(item: Mapping[str, Any], capacity: float) -> str:
+    def ampere(value: float, unit: str) -> float:
+        if unit == "CRate":
+            return value * capacity
+        if unit == "Ampere":
+            return value
+        raise ValueError(f"cannot translate a current in {unit!r}")
+
+    kind, value, unit = item.get("type"), item.get("value"), item.get("unit")
+    ends = item.get("termination") or []
+    if not isinstance(value, (int, float)) or not isinstance(unit, str):
+        raise ValueError(f"cannot translate the step {dict(item)}")
+    if kind == "Rest" and unit == "Second" and not ends:
+        return f"Rest for {value:g} seconds"
+    if len(ends) == 1 and isinstance(ends[0], Mapping):
+        end, limit, end_unit = ends[0].get("type"), ends[0].get("value"), ends[0].get("unit")
+        if not isinstance(limit, (int, float)):
+            raise ValueError(f"cannot translate the step {dict(item)}")
+        if kind == "ElectricCurrent" and (end, end_unit) == ("Voltage", "Volt"):
+            load = ampere(value, unit)
+            verb = "Discharge" if load > 0 else "Charge"
+            return f"{verb} at {abs(load):g} A until {limit:g} V"
+        if kind == "Voltage" and unit == "Volt" and end == "ElectricCurrent":
+            return f"Hold at {value:g} V until {abs(ampere(limit, str(end_unit))):g} A"
+    raise ValueError(f"cannot translate the step {dict(item)}")

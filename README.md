@@ -73,6 +73,14 @@ battwin schema                                  # print the packaged JSON Schema
 battwin context                                 # print the packaged JSON-LD context
 ```
 
+To build a twin from a cell that already has a record in a battery database, with its datasets and a parameter set linked:
+
+```bash
+battwin pull https://w3id.org/battinfo/cell/<uid> --parameters https://w3id.org/battinfo/dataset/<uid> -o cell.twin.json
+```
+
+[Exchange data with a battery database](https://digibatt.github.io/battwin/howto/exchange-data.html) goes on from there to simulating the twin and describing the result as records.
+
 `battwin schema` and `battwin context` print the language-neutral contracts to
 stdout, so non-Python consumers can pull them without touching the SDK.
 
@@ -107,14 +115,13 @@ rendering against the packaged SHACL shapes as a third validation layer.
 
 ## Non-goals
 
-`battwin` deliberately does **not**:
+The Battery Twin Envelope is a document format. It does not:
 
-- run simulations (that's PyBaMM, BattMo, and the platforms built on them);
-- host twins or define sync/REST protocols;
+- say how a twin is simulated. The SDK can run a bound model through PyBaMM (`battwin[sim]`), which is a convenience and not part of the format;
+- host twins or define a synchronisation protocol. battwin reads records from an existing registry and writes them to disk. It does not submit them, and it handles no keys;
 - manage fleets or tenants;
-- acquire measurement data (see [battfeed](https://github.com/DigiBatt/battfeed)
-  for source→BDF collection, and the BDF toolchain for files at rest);
-- replace BattINFO, BPX, or BDF — it composes them by reference.
+- acquire measurement data (see [battfeed](https://github.com/DigiBatt/battfeed) for source to BDF collection, and the BDF toolchain for files at rest);
+- replace BattINFO, BPX or BDF. It refers to them.
 
 ## Related projects
 

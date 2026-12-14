@@ -38,10 +38,10 @@ jobs:
       - name: Test
         run: pytest -q
 
-  # One representative interpreter with the sim and fit extras installed, so
-  # the PyBaMM/PyBOP-dependent side of every skip in test_sim.py and
-  # test_fit.py is exercised, and the combined [sim,fit] pins are proven to
-  # resolve jointly.
+  # One representative interpreter with the sim, fit and records extras
+  # installed, so the side of every skip in test_sim.py, test_fit.py and
+  # test_genome.py that needs PyBaMM, PyBOP or battinfo is exercised, and the
+  # combined pins are proven to resolve jointly.
   quality-sim-fit:
     runs-on: ubuntu-latest
     steps:
@@ -53,10 +53,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies (with sim and fit extras)
+      - name: Install dependencies (with sim, fit and records extras)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[dev,shacl,sim,fit]"
+          pip install -e ".[dev,shacl,sim,fit,records]" boto3
 
       - name: Test
         run: pytest -q

@@ -22,6 +22,15 @@ from .envelope import (
     VersionInfo,
     new_envelope,
 )
+from .genome import (
+    fetch_dataset,
+    load_dataset,
+    load_parameters,
+    pull,
+    read_bdf,
+    write_bdf,
+    write_records,
+)
 from .io import from_dict, load, save
 from .validate import (
     load_context,
@@ -53,6 +62,13 @@ __all__ = [
     "new_envelope",
     "envelope_from_battinfo",
     "fetch_battinfo_record",
+    "pull",
+    "fetch_dataset",
+    "load_dataset",
+    "load_parameters",
+    "read_bdf",
+    "write_bdf",
+    "write_records",
     "load",
     "save",
     "from_dict",

@@ -8,11 +8,13 @@ flat parameters make the expected behavior easy to reason about.
 from __future__ import annotations
 
 import importlib.util
+import json
 
 import pytest
 
+from battwin import ModelBinding, new_envelope, read_bdf, write_bdf
 from battwin.ecm import ecm_ps_problems
-from battwin.sim import build_thevenin, run_experiment
+from battwin.sim import build_thevenin, run_experiment, simulate, steps_from_bmgen
 
 pybamm_missing = importlib.util.find_spec("pybamm") is None
 needs_pybamm = pytest.mark.skipif(pybamm_missing, reason="sim tests need battwin[sim] (pybamm)")
@@ -117,3 +119,236 @@ def test_discharge_experiment_runs_and_signs_follow_bdf():
     assert all(i <= 0 for i in result["current_ampere"][1:])
     soc = result["state_of_charge"]
     assert soc[-1] < soc[0] < 1.001
+
+
+# -- simulate ----------------------------------------------------------------
+
+PROGRAM = {
+    "instructions": [
+        {
+            "sequence": [
+                {"type": "Rest", "value": 300.0, "unit": "Second", "termination": []},
+                {
+                    "type": "ElectricCurrent",
+                    "value": -0.5,
+                    "unit": "CRate",
+                    "termination": [{"type": "Voltage", "value": 4.2, "unit": "Volt"}],
+                },
+                {
+                    "type": "Voltage",
+                    "value": 4.2,
+                    "unit": "Volt",
+                    "termination": [{"type": "ElectricCurrent", "value": 0.05, "unit": "Ampere"}],
+                },
+                {
+                    "type": "ElectricCurrent",
+                    "value": 1.0,
+                    "unit": "CRate",
+                    "termination": [{"type": "Voltage", "value": 2.5, "unit": "Volt"}],
+                },
+            ],
+            "repeat": 2,
+        }
+    ]
+}
+
+
+def _twin(*models: ModelBinding):
+    return new_envelope(label="Test cell").model_copy(update={"models": list(models)})
+
+
+ECM_BINDING = ModelBinding(kind="custom", name="ecm", inline=ECM_PS)
+
+
+def test_a_bmgen_program_becomes_experiment_steps():
+    once = [
+        "Rest for 300 seconds",
+        "Charge at 2.5 A until 4.2 V",
+        "Hold at 4.2 V until 0.05 A",
+        "Discharge at 5 A until 2.5 V",
+    ]
+    assert steps_from_bmgen(PROGRAM, nominal_capacity_ah=5.0) == once * 2
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"type": "Power", "value": 5.0, "unit": "Watt", "termination": []},
+        {"type": "ElectricCurrent", "value": 1.0, "unit": "CRate", "termination": []},
+        {"type": "Rest", "value": 5.0, "unit": "Minute", "termination": []},
+    ],
+)
+def test_a_step_that_cannot_be_translated_raises(step):
+    with pytest.raises(ValueError, match="cannot translate"):
+        steps_from_bmgen({"instructions": [{"sequence": [step]}]}, nominal_capacity_ah=5.0)
+
+
+@needs_pybamm
+def test_simulate_runs_the_bound_ecm_on_steps():
+    result = simulate(_twin(ECM_BINDING), ["Discharge at 1C for 10 minutes", "Rest for 5 minutes"])
+    assert result.model == "ecm (Thevenin)"
+    assert result.profile["steps"][1] == "Rest for 5 minutes"
+    assert set(result.columns["step_index"]) == {1.0, 2.0}
+    assert result.columns["current_ampere"][1] == pytest.approx(-4.5)
+    assert len({len(v) for v in result.columns.values()}) == 1
+
+
+@needs_pybamm
+def test_simulate_follows_a_recorded_current():
+    profile = {
+        "test_time_second": [100.0, 160.0, 220.0, 280.0],
+        "current_ampere": [-2.0, -2.0, 1.0, 1.0],
+    }
+    result = simulate(
+        _twin(ECM_BINDING), profile, initial_soc=0.5, profile_source="https://x.org/p"
+    )
+    # Returned at the profile's own times, counted from zero, in the same sign convention.
+    assert result.columns["test_time_second"] == pytest.approx([0.0, 60.0, 120.0, 180.0])
+    assert result.columns["current_ampere"] == pytest.approx(profile["current_ampere"])
+    assert result.profile["source"] == "https://x.org/p"
+    assert result.warnings == [w for w in result.warnings if "hysteresis" in w]
+
+
+@needs_pybamm
+def test_simulate_says_when_a_profile_was_cut_short():
+    profile = {"test_time_second": [0.0, 3600.0, 7200.0], "current_ampere": [-4.5, -4.5, -4.5]}
+    result = simulate(_twin(ECM_BINDING), profile, initial_soc=0.5)
+    assert result.columns["test_time_second"][-1] < 7200.0
+    assert any("The run stopped at" in warning for warning in result.warnings)
+    assert result.completed is False
+
+
+@needs_pybamm
+def test_simulate_accepts_its_own_output_as_a_profile(tmp_path):
+    # A step boundary has two rows, which share one time once written with nine digits.
+    steps = ["Discharge at 1C for 10 minutes", "Rest for 5 minutes"]
+    twin = _twin(ECM_BINDING)
+    result = simulate(twin, steps)
+    assert result.completed is True
+    assert result.twin is twin
+    written = read_bdf(write_bdf(result.columns, tmp_path / "run.bdf.csv"))
+    repeated = simulate(_twin(ECM_BINDING), written)
+    assert any("repeat a time" in warning for warning in repeated.warnings)
+    assert repeated.parameters_sha256 == result.parameters_sha256
+
+
+@needs_pybamm
+@pytest.mark.parametrize(
+    ("profile", "message"),
+    [
+        ([], "a profile is a list"),
+        ({"test_time_second": [0.0, 1.0]}, "current_ampere"),
+        ({"test_time_second": [0.0, 0.0], "current_ampere": [1.0, 1.0]}, "must increase"),
+        ({"test_time_second": [0.0, 5.0, 1.0], "current_ampere": [1.0, 1.0, 1.0]}, "run backwards"),
+        ({"test_time_second": [0.0, 1.0], "current_ampere": [1.0, float("nan")]}, "missing values"),
+    ],
+)
+def test_simulate_refuses_an_unusable_profile(profile, message):
+    with pytest.raises(ValueError, match=message):
+        simulate(_twin(ECM_BINDING), profile)
+
+
+@needs_pybamm
+def test_simulate_needs_one_model_or_a_name():
+    other = ModelBinding(kind="custom", name="other", inline=ECM_PS)
+    with pytest.raises(ValueError, match="binds 0 models"):
+        simulate(_twin(), ["Rest for 1 minute"])
+    with pytest.raises(ValueError, match="binds 2 models"):
+        simulate(_twin(ECM_BINDING, other), ["Rest for 1 minute"])
+    result = simulate(_twin(ECM_BINDING, other), ["Rest for 1 minute"], model="other")
+    assert result.model.startswith("other")
+    with pytest.raises(ValueError, match="no model named"):
+        simulate(_twin(ECM_BINDING), ["Rest for 1 minute"], model="missing")
+
+
+BPX_SET = {
+    "Header": {"BPX": "1.1.0", "Title": "Synthetic cell", "Model": "SPMe"},
+    "Parameterisation": {
+        "Cell": {
+            "Electrode area [m2]": 0.1,
+            "Number of electrode pairs connected in parallel to make a cell": 1,
+            "Nominal cell capacity [A.h]": 5.0,
+            "Lower voltage cut-off [V]": 2.5,
+            "Upper voltage cut-off [V]": 4.2,
+            "Reference temperature [K]": 298.15,
+            "External surface area [m2]": 0.005,
+            "Volume [m3]": 2.4e-5,
+        },
+        "Electrolyte": {
+            "Cation transference number": 0.3,
+            "Conductivity [S.m-1]": 1.0,
+            "Diffusivity [m2.s-1]": 3e-10,
+        },
+        "Negative electrode": {
+            "Particle radius [m]": 5e-6,
+            "Thickness [m]": 8e-5,
+            "Diffusivity [m2.s-1]": 3e-14,
+            "OCP [V]": {"x": [0.0, 0.1, 0.5, 1.0], "y": [1.0, 0.2, 0.12, 0.05]},
+            "Conductivity [S.m-1]": 100.0,
+            "Surface area per unit volume [m-1]": 400000.0,
+            "Porosity": 0.25,
+            "Transport efficiency": 0.125,
+            "Reaction rate constant [mol.m-2.s-1]": 1e-5,
+            "Minimum stoichiometry": 0.03,
+            "Maximum stoichiometry": 0.9,
+            "Maximum concentration [mol.m-3]": 33000.0,
+        },
+        "Positive electrode": {
+            "Particle radius [m]": 5e-6,
+            "Thickness [m]": 7.5e-5,
+            "Diffusivity [m2.s-1]": 4e-15,
+            "OCP [V]": {"x": [0.2, 0.5, 0.9, 1.0], "y": [4.3, 3.9, 3.5, 2.8]},
+            "Conductivity [S.m-1]": 0.2,
+            "Surface area per unit volume [m-1]": 380000.0,
+            "Porosity": 0.33,
+            "Transport efficiency": 0.19,
+            "Reaction rate constant [mol.m-2.s-1]": 1e-5,
+            "Minimum stoichiometry": 0.27,
+            "Maximum stoichiometry": 0.85,
+            "Maximum concentration [mol.m-3]": 63000.0,
+        },
+        "Separator": {
+            "Thickness [m]": 1.2e-5,
+            "Porosity": 0.47,
+            "Transport efficiency": 0.32,
+        },
+    },
+    "State": {
+        "Initial conditions": {
+            "Initial electrolyte concentration [mol.m-3]": 1000.0,
+            "Initial state-of-charge": 1.0,
+            "Initial temperature [K]": 298.15,
+        },
+        "Thermal environment": {"Ambient temperature [K]": 298.15},
+    },
+}
+
+
+@needs_pybamm
+def test_simulate_runs_a_bpx_set_as_the_model_its_header_names():
+    document = json.loads(json.dumps(BPX_SET))
+    binding = ModelBinding(kind="bpx", name="set", inline=document)
+    result = simulate(_twin(binding), ["Discharge at 1C for 10 minutes"])
+    assert result.model == "set (SPMe)"
+    assert result.columns["voltage_volt"][-1] < result.columns["voltage_volt"][0]
+    assert result.warnings == []
+    assert document == BPX_SET  # the document handed in is not changed
+
+
+@needs_pybamm
+def test_a_contact_resistance_in_the_user_defined_section_takes_effect():
+    document = json.loads(json.dumps(BPX_SET))
+    document["Parameterisation"]["User-defined"] = {"Contact resistance [Ohm]": 0.01}
+    steps = ["Discharge at 1C for 1 minute"]
+    plain = simulate(_twin(ModelBinding(kind="bpx", name="set", inline=BPX_SET)), steps)
+    with_it = simulate(_twin(ModelBinding(kind="bpx", name="set", inline=document)), steps)
+    drop = plain.columns["voltage_volt"][-1] - with_it.columns["voltage_volt"][-1]
+    assert drop == pytest.approx(0.05, abs=1e-3)  # 5 A through 10 mOhm
+    assert any("contact resistance of 10.00 mOhm" in warning for warning in with_it.warnings)
+
+
+@needs_pybamm
+def test_a_bpx_set_away_from_its_reference_temperature_warns():
+    binding = ModelBinding(kind="bpx", name="set", inline=BPX_SET)
+    result = simulate(_twin(binding), ["Rest for 1 minute"], ambient_celsius=10.0)
+    assert any("states no entropic change" in warning for warning in result.warnings)
