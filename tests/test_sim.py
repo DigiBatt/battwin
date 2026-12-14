@@ -573,9 +573,30 @@ def test_the_hash_of_the_parameters_ignores_what_describes_them():
         for d in (ECM_PS, corrected, changed)
     )
     assert first.parameters_hash == same.parameters_hash != other.parameters_hash
+
+
+def test_everything_that_can_change_a_result_changes_the_hash():
     hashed = sim_module._parameters_hash
-    document = {"Header": {"Model": "DFN"}, "Parameterisation": {}}
-    assert hashed(document) != hashed({**document, "Header": {"Model": "SPM"}})
+    document = {"Header": {"BPX": "1.1.0", "Model": "DFN"}, "Parameterisation": {}, "State": {}}
+    described = {**document, "Validation": {"a": 1}}
+    described["Header"] = {**document["Header"], "Title": "t", "Description": "d"}
+    assert hashed(described) == hashed(document)
+    for change in (
+        {"Header": {"BPX": "1.1.0", "Model": "SPM"}},
+        {"Header": {"BPX": "0.5.0", "Model": "DFN"}},
+        {"State": {"Initial conditions": {"Initial electrolyte concentration [mol.m-3]": 500}}},
+        {"Parameterisation": {"Cell": {}}},
+        {"A section added later": {}},
+    ):
+        assert hashed({**document, **change}) != hashed(document), change
+
+
+@needs_pybamm
+def test_a_skipped_step_before_the_one_that_ends_the_run_is_named():
+    steps = ["Rest for 1 minute", "Discharge at 1C until 4.15 V", "Discharge at 3C for 1 hour"]
+    result = _bpx(steps, initial_soc=0.5)
+    assert result.completed is False
+    assert "step 2 of 3" in result.warnings[0]
 
 
 def test_equal_content_has_one_text():

@@ -329,9 +329,9 @@ class SimulationResult:
     completed: bool = True
     #: Mesh points of a physics-based model; ``None`` for an equivalent circuit.
     mesh: dict[str, int] | None = None
-    #: SHA-256 of what the parameter document says about the model: the model type in its
-    #: header and its ``Parameterisation``, in canonical JSON. A corrected title or reference
-    #: does not change it. It is not the checksum of the file.
+    #: SHA-256 of the parameter document in canonical JSON, without its ``Validation`` section
+    #: and without title, description and references. Correcting those does not change it. It
+    #: is not the checksum of the file.
     parameters_hash: str | None = None
     #: What was solved: ``"DFN"``, ``"SPMe"``, ``"SPM"`` or ``"Thevenin"``. ``model`` adds the
     #: name of the parameter set, which may change while the model stays the same.
@@ -497,7 +497,7 @@ def simulate(
     if steps is not None:
         # Which steps are missing, up to where the result ends.
         if kept < len(numbers):
-            end = int(numbers[kept - 1])
+            end = int(numbers[kept])
         else:
             end = ran.stopped[0] if ran.stopped else len(steps) + 1
         if skipped := [n for n in range(1, end) if n not in ran.numbers]:
@@ -715,11 +715,16 @@ def _callbacks(pybamm: Any, ran: _StepsRun) -> Any:
     return Recorder()
 
 
+#: What a parameter document says about itself. Everything else can change a result: PyBaMM
+#: reads concentrations from ``State``, and the format version decides how the rest is read.
+_DESCRIPTIVE = frozenset({"Title", "Description", "References", "BattINFO record"})
+
+
 def _parameters_hash(document: Mapping[str, Any]) -> str:
-    content = {
-        "Model": (document.get("Header") or {}).get("Model"),
-        "Parameterisation": document["Parameterisation"],
-    }
+    content = {name: part for name, part in document.items() if name != "Validation"}
+    header = content.get("Header")
+    if isinstance(header, Mapping):
+        content["Header"] = {n: value for n, value in header.items() if n not in _DESCRIPTIVE}
     text = json.dumps(plain(content), sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
