@@ -27,7 +27,6 @@ the specification it names to ``specification.battinfo_record``.
 from __future__ import annotations
 
 import http.client
-import json
 import time
 import urllib.error
 import urllib.request
@@ -35,6 +34,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from typing import Any
 
+from ._sources import parse_json
 from ._version import __version__
 from .envelope import (
     Identity,
@@ -138,8 +138,8 @@ def fetch_battinfo_record(iri: str, *, timeout_s: float = _TIMEOUT_S) -> dict[st
     except OverflowError as exc:
         raise ValueError(f"{iri}: the answer is too large for a record") from exc
     try:
-        doc = json.loads(payload)
-    except json.JSONDecodeError as exc:
+        doc = parse_json(payload)
+    except ValueError as exc:
         raise ValueError(f"{iri}: the response is not JSON ({exc})") from exc
     if not isinstance(doc, dict):
         raise ValueError(f"{iri}: expected a JSON object, got {type(doc).__name__}")

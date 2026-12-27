@@ -31,6 +31,7 @@ from typing import Any
 import jsonschema
 from pydantic import ValidationError
 
+from ._sources import read_json
 from .envelope import _JSONLD_KEYS
 
 SCHEMA_RESOURCE = "twin-envelope.schema.json"
@@ -259,8 +260,10 @@ def validate_file(path: str | Path, *, shacl: bool = False) -> list[str]:
     ``battwin[shacl]`` extra).
     """
     try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        doc = read_json(path)
+    except UnicodeDecodeError:
+        raise  # not a text file at all
+    except ValueError as exc:
         return [f"json: not parseable: {exc}"]
     if not isinstance(doc, dict):
         return ["json: expected a JSON object at the top level"]

@@ -29,6 +29,7 @@ from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
+from ._sources import json_problem
 from ._version import __version__
 
 BTE_VERSION = "0.1.1"
@@ -80,10 +81,17 @@ def _check_version(declared: str) -> None:
         )
 
 
+def _json_only(value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    problem = json_problem(value)
+    if problem:
+        raise ValueError(problem)
+    return value
+
+
 class _Section(BaseModel):
     """Base for all envelope sections: strict keys, immutable after construction."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class Identity(_Section):
@@ -148,6 +156,11 @@ class ModelBinding(_Section):
         description="Non-binding hint for implementations, e.g. 'pybamm' or 'battmo'.",
     )
     validity: Optional[ValidityWindow] = None
+
+    @field_validator("inline")
+    @classmethod
+    def _inline_is_json(cls, value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        return _json_only(value)
 
     @model_validator(mode="after")
     def _source_xor_inline(self) -> "ModelBinding":
@@ -240,6 +253,11 @@ class TwinEnvelope(_Section):
         _check_version(value)
         return value
 
+    @field_validator("extensions")
+    @classmethod
+    def _extensions_are_json(cls, value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        return _json_only(value)
+
     @model_validator(mode="after")
     def _extensions_well_formed(self) -> "TwinEnvelope":
         if self.extensions:
@@ -275,7 +293,7 @@ class TwinEnvelope(_Section):
     def canonical_json(self) -> str:
         """Deterministic serialization used for content hashing."""
         _check_version(self.bte_version)  # model_copy() does not validate
-        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False)
 
     def content_hash(self) -> str:
         return "sha256:" + hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()

@@ -37,6 +37,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ._sources import parse_json
 from ._version import __version__
 from .battinfo import (
     _product_block,
@@ -473,7 +474,7 @@ def load_parameters(
     file = _parameter_file(data_files(iri, fetch=fetch))
     if file is None:
         raise ValueError(f"{iri}: the record has no BPX file")
-    doc = json.loads(_checked(file, download))
+    doc = parse_json(_checked(file, download))
     if not isinstance(doc, dict):
         raise ValueError(f"{file.url}: not a BPX document")
     return {key: value for key, value in doc.items() if key not in ("Metadata", "@context")}

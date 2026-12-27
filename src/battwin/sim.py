@@ -42,6 +42,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ._sources import read_json
+
 if TYPE_CHECKING:
     from .envelope import ModelBinding, TwinEnvelope
 
@@ -572,7 +574,7 @@ def _payload(binding: ModelBinding, base_dir: Path) -> dict[str, Any]:
 
             document = load_parameters(source)
         else:
-            document = json.loads((base_dir / source).read_text(encoding="utf-8"))
+            document = read_json(base_dir / source)
     if binding.kind == "custom":
         from .ecm import ecm_ps_problems
 

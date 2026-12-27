@@ -19,6 +19,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- NaN and infinity are refused anywhere in an envelope or parameter set, as is nesting of more than 200 levels. JSON has no such numbers, and other parsers reject the file. JSON files of more than 200 MB are refused.
 - A generated twin `id` ends in 16 random characters. Two twins with the same label made on the same day had the same `id` before. Existing identifiers stay as they are.
 - `read_bdf` and `load_dataset` convert more units to those of BDF: milli-, kilo- and mega-units, minutes, hours, kelvin, kPa, MPa and bar. Percentages become fractions. The case of a unit decides between milli and mega. A time, voltage or current in a unit that is not known is refused, and any other column keeps its own name.
 - `simulate` writes the number of the experiment step as `step_id`. It was `step_index`, which BDF defines as a counter of the rows within a step. `read_bdf` leaves a `step_index` column in a file under its own name, since files use it for both.
