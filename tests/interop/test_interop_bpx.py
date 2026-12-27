@@ -149,7 +149,6 @@ def test_a_blend_of_three_materials_is_refused():
         _voltage(_blend(HALF, HALF, HALF))
 
 
-@pytest.mark.xfail(raises=AttributeError, reason="PyBaMM looks for an electrolyte in every set")
 def test_a_single_particle_set_runs_or_is_refused():
     document = _set("SPM")
     parameters = document["Parameterisation"]
@@ -163,7 +162,7 @@ def test_a_single_particle_set_runs_or_is_refused():
     try:
         assert 2.5 < _voltage(document) < 4.3
     except ValueError as exc:
-        assert "SPM" in str(exc)
+        assert "'SPM' has no electrolyte" in str(exc)
 
 
 @pytest.mark.parametrize(

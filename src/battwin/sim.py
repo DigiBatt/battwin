@@ -592,6 +592,10 @@ def _bpx_model(
         _check_functions(document.get(section, {}), section)
     header = document.get("Header", {}).get("Model", "DFN")
     parameterisation = document.get("Parameterisation", {})
+    if "Electrolyte" not in parameterisation:
+        raise ValueError(
+            f"the BPX set for model {header!r} has no electrolyte; PyBaMM cannot read such a set"
+        )
     entropic = "Entropic change coefficient [V.K-1]"
     unstated = []
     for name in ("Negative electrode", "Positive electrode"):
