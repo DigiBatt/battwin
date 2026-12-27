@@ -588,6 +588,8 @@ def _bpx_model(
     """The PyBaMM model and parameter values of a BPX document, isothermal."""
     # A copy, because it is completed below and PyBaMM rewrites what it is given.
     document = json.loads(json.dumps(document))
+    for section in ("Parameterisation", "State", "Validation"):
+        _check_functions(document.get(section, {}), section)
     header = document.get("Header", {}).get("Model", "DFN")
     parameterisation = document.get("Parameterisation", {})
     entropic = "Entropic change coefficient [V.K-1]"
@@ -619,7 +621,10 @@ def _bpx_model(
             f"zero was used at {ambient_celsius:g} degC."
         )
     extra = parameterisation.get("User-defined", {})
-    resistance = extra.get("Contact resistance [Ohm]") if isinstance(extra, dict) else None
+    resistance = None
+    if isinstance(extra, dict):
+        resistance = extra.get("Contact resistance [Ohm]")
+        extra.pop("description", None)  # text, which BPX allows and PyBaMM reads as a number
     phases = _phases(document)  # before PyBaMM rewrites the document
     values = pybamm.ParameterValues.create_from_bpx_obj(document)
     updates: dict[str, Any] = {
@@ -649,6 +654,38 @@ def _bpx_model(
     except TypeError:  # PyBaMM 26.12 dropped the check and the argument
         values.update(updates)
     return models[header](options=options or None), values, header
+
+
+#: What a function string of BPX consists of: numbers, ``x``, three functions and operators.
+_FUNCTION_TOKEN = re.compile(
+    r"[ \t]+|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|(?:exp|tanh|cosh|x)(?![A-Za-z0-9_])|[-+*/()]"
+)
+
+
+def _check_functions(block: Any, where: str) -> None:
+    """Refuse a function string with anything in it that BPX does not define.
+
+    The parser of ``bpx`` accepts any function name, and the string is then run as Python.
+    """
+    if isinstance(block, Mapping):
+        for name, value in block.items():
+            if name == "description" and isinstance(value, str) and "User-defined" in where:
+                continue  # the one text field BPX has among the parameters
+            _check_functions(value, f"{where} / {name}" if where else str(name))
+    elif isinstance(block, (list, tuple)):
+        for value in block:
+            _check_functions(value, where)
+    elif isinstance(block, str):
+        position = 0
+        while position < len(block):
+            token = _FUNCTION_TOKEN.match(block, position)
+            if token is None:
+                word = re.match(r"\w+|.", block[position:], re.DOTALL)
+                raise ValueError(
+                    f"{where}: {word.group() if word else block!r} is not allowed in a function; "
+                    "BPX defines numbers, x, exp, tanh, cosh and the operators + - * / **"
+                )
+            position = token.end()
 
 
 def _materials(electrode: Any) -> list[dict[str, Any]]:

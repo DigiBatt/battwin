@@ -90,6 +90,8 @@ A step whose end condition is already met is skipped, as on a cycler. Such a run
 
 A recorded current is followed until the simulated voltage reaches a limit. A measured charge with a constant-voltage phase at the limit therefore often ends there, because the model is a few millivolts off. A recording that begins with a rest on a full cell needs `initial_soc=0.9999`, so that the cell does not start at its limit.
 
+Function strings in a BPX file become Python code when it is read. battwin allows only numbers, `x`, `exp`, `tanh`, `cosh` and arithmetic in them. That is a check and not a sandbox, so run parameter sets only from sources you trust.
+
 A BPX set runs isothermally at `ambient_celsius`. A step that `steps_from_bmgen` cannot translate raises an error, so a virtual test never quietly differs from the physical one.
 
 ## Write the result as records

@@ -166,8 +166,20 @@ def test_a_single_particle_set_runs_or_is_refused():
         assert "SPM" in str(exc)
 
 
-@pytest.mark.xfail(raises=RuntimeError, reason="names in function strings are not checked")
-def test_an_unknown_name_in_a_function_string_is_refused_before_bpx_reads_it(monkeypatch):
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("4.0 - unknown_name(x)", "unknown_name"),
+        ("4.0 - xx", "xx"),
+        ("4.0 - x.real", "[.]"),
+        ("4.0 - x[0]", "\\["),
+        ("4.0 - 'x'", "'"),
+        ("4.0 - 2e", "e"),
+        ("4.0\n- x", "n"),
+    ],
+)
+@pytest.mark.parametrize("section", ["Positive electrode", "User-defined"])
+def test_a_function_string_is_checked_before_bpx_reads_it(monkeypatch, text, named, section):
     import pybamm
 
     def read(*args, **kwargs):
@@ -175,9 +187,19 @@ def test_an_unknown_name_in_a_function_string_is_refused_before_bpx_reads_it(mon
 
     monkeypatch.setattr(pybamm.ParameterValues, "create_from_bpx_obj", read)
     document = _set()
-    document["Parameterisation"]["Positive electrode"]["OCP [V]"] = "4.0 - unknown_name(x)"
-    with pytest.raises(ValueError, match="unknown_name"):
+    document["Parameterisation"].setdefault(section, {})["OCP [V]"] = text
+    with pytest.raises(ValueError, match=f"{section} / OCP .*{named}.* is not allowed"):
         _voltage(document)
+
+
+def test_a_function_string_of_bpx_runs():
+    document = _set()
+    positive = document["Parameterisation"]["Positive electrode"]
+    positive["OCP [V]"] = "4.5 - 1.2*x + 1e-3 * exp(-2.E1 * x) - .01*tanh(5*(x - 0.5))/ cosh(x)**2"
+    document["Parameterisation"]["User-defined"] = {"description": "Any text, even f(y)."}
+    if BPX_VERSION >= (1, 2):
+        document = _as_1_2(document)
+    assert 2.5 < _voltage(document) < 4.3
 
 
 @needs_bpx_1_2

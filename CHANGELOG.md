@@ -12,6 +12,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Fixed
 
+- `simulate` refuses a BPX function string with a name or character that BPX does not define, before the `bpx` package reads it. `bpx` accepts any function name and runs the string as Python.
+- `simulate` runs BPX sets with a `description` in the User-defined section.
 - `simulate` runs BPX sets with a blend of two active materials in an electrode. They failed with a `KeyError`. A blend of three or more is refused.
 
 ### Changed
