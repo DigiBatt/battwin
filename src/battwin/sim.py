@@ -37,6 +37,7 @@ import importlib.util
 import json
 import logging
 import math
+import os
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -81,7 +82,13 @@ _THERMAL_KEYS: dict[str, str] = {
 }
 
 
+def _telemetry_off() -> None:
+    """Keep PyBaMM from reporting its use, unless the user has decided on it. Call before import."""
+    os.environ.setdefault("PYBAMM_DISABLE_TELEMETRY", "true")
+
+
 def _require_pybamm() -> Any:
+    _telemetry_off()
     try:
         import pybamm
     except ImportError as exc:

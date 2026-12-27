@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping, Sequence
 
 from .genome import read_bdf
-from .sim import _Value, build_thevenin
+from .sim import _telemetry_off, _Value, build_thevenin
 
 __all__ = ["FitResult", "fit_thevenin", "read_bdf"]
 
@@ -33,6 +33,7 @@ _FITTABLE_PREFIXES = ("R", "C")
 
 
 def _require_pybop() -> Any:
+    _telemetry_off()
     try:
         import pybop
     except ImportError as exc:

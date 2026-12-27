@@ -20,6 +20,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- PyBaMM's telemetry is off when battwin imports PyBaMM, unless `PYBAMM_DISABLE_TELEMETRY` is already set.
 - `simulate` fetches a model from the web only if its host is in the new argument `allow_hosts`, for example `simulate(twin, steps, allow_hosts=["w3id.org"])`, and reads a model file only inside `base_dir`.
 - Files and records named by a record, and redirects, are not followed from a public address to one on a private network. A registry on your own network still works.
 - SHACL validation reports a context given as an address or file name instead of fetching it.

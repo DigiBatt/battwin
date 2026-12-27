@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -651,3 +654,17 @@ def test_a_bpx_set_says_which_packages_it_needs(monkeypatch, version, bpx, found
     monkeypatch.setattr(sim_module.importlib.util, "find_spec", lambda name: bpx or None)
     with pytest.raises(ImportError, match=f"{found}.*battwin.sim"):
         sim_module._bpx_model(pybamm, {}, 25.0, [])
+
+
+@needs_pybamm
+@pytest.mark.parametrize(("chosen", "off"), [(None, True), ("false", False)])
+def test_pybamm_reports_nothing_unless_the_user_wants_it(chosen, off):
+    env = {k: v for k, v in os.environ.items() if k != "PYBAMM_DISABLE_TELEMETRY"}
+    if chosen:
+        env["PYBAMM_DISABLE_TELEMETRY"] = chosen
+    code = (
+        "from battwin.sim import _require_pybamm as r; import os; r(); "
+        "print(os.environ['PYBAMM_DISABLE_TELEMETRY'] != 'false')"
+    )
+    ran = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
+    assert ran.stdout.split() == [str(off)], ran.stderr

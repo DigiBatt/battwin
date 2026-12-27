@@ -6,6 +6,8 @@ Turn a model binding's ECM Parameter Set into a PyBaMM Thevenin model, run exper
 pip install "battwin[ecm]"
 ```
 
+PyBaMM reports its use to its developers unless told not to. battwin switches that off by setting `PYBAMM_DISABLE_TELEMETRY` before it imports PyBaMM. Set the variable to `false` yourself to leave it on.
+
 ## Build and run
 
 ```python

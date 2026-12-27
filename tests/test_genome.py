@@ -654,6 +654,10 @@ def test_records_need_a_physical_cell(tmp_path):
 def test_battwin_sends_nothing_and_handles_no_key():
     package = Path(battinfo_module.__file__).parent
     source = "".join(path.read_text("utf-8") for path in package.glob("*.py"))
+    # The one use of the environment: it sets a switch and reads nothing.
+    telemetry = 'os.environ.setdefault("PYBAMM_DISABLE_TELEMETRY", "true")'
+    assert source.count(telemetry) == 1
+    source = source.replace(telemetry, "")
     for word in (".submit(", ".upload(", "api_key", "API_KEY", "credential", "boto3", "os.environ"):
         assert word not in source, word
 
