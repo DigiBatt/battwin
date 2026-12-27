@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import secrets
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal, Optional
 
@@ -367,6 +368,12 @@ class TwinEnvelope(_Section):
         return "\n".join(lines)
 
 
+def _new_id(label: str) -> str:
+    """An identifier no other twin has, also not one of the same label made the same day."""
+    slug = "".join(c if c.isalnum() else "-" for c in label.lower()).strip("-")
+    return f"urn:bte:{slug}:{date.today().isoformat()}:{secrets.token_hex(8)}"
+
+
 def new_envelope(
     *,
     label: str,
@@ -377,9 +384,8 @@ def new_envelope(
 ) -> TwinEnvelope:
     """Scaffold a minimal valid envelope (used by ``battwin init``)."""
     now = timestamp or datetime.now(timezone.utc)
-    slug = "".join(c if c.isalnum() else "-" for c in label.lower()).strip("-")
     return TwinEnvelope(
-        id=twin_id or f"urn:bte:{slug}:{date.today().isoformat()}",
+        id=twin_id or _new_id(label),
         identity=Identity(label=label),
         specification=Specification(chemistry=chemistry) if chemistry else None,
         provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{__version__}"),

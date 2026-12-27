@@ -32,7 +32,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from ._version import __version__
@@ -42,6 +42,7 @@ from .envelope import (
     Specification,
     TwinEnvelope,
     VersionInfo,
+    _new_id,
 )
 
 __all__ = ["envelope_from_battinfo", "fetch_battinfo_record", "record_node"]
@@ -196,9 +197,8 @@ def envelope_from_battinfo(
         spec_iri = _spec_iri(cell.get("cell_spec_id") or metadata.get("cell_spec_id"))
 
     now = timestamp or datetime.now(timezone.utc)
-    slug = "".join(c if c.isalnum() else "-" for c in resolved_label.lower()).strip("-")
     return TwinEnvelope(
-        id=twin_id or f"urn:bte:{slug}:{date.today().isoformat()}",
+        id=twin_id or _new_id(resolved_label),
         identity=Identity(
             label=resolved_label,
             manufacturer=manufacturer,

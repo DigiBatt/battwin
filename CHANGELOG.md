@@ -19,6 +19,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- A generated twin `id` ends in 16 random characters. Two twins with the same label made on the same day had the same `id` before. Existing identifiers stay as they are.
 - `read_bdf` and `load_dataset` convert more units to those of BDF: milli-, kilo- and mega-units, minutes, hours, kelvin, kPa, MPa and bar. Percentages become fractions. The case of a unit decides between milli and mega. A time, voltage or current in a unit that is not known is refused, and any other column keeps its own name.
 - `simulate` writes the number of the experiment step as `step_id`. It was `step_index`, which BDF defines as a counter of the rows within a step. `read_bdf` leaves a `step_index` column in a file under its own name, since files use it for both.
 - A document that declares a `bte_version` other than 0.1.x is refused when it is loaded, hashed or continued. Before, it was hashed by the rule of 0.1.

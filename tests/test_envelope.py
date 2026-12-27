@@ -190,3 +190,9 @@ def test_minlength_fields_reject_empty_string_via_validate_dict() -> None:
 def test_init_empty_label_fails_at_construction() -> None:
     with pytest.raises(ValidationError):
         new_envelope(label="")
+
+
+def test_twins_of_one_label_get_different_ids():
+    ids = {new_envelope(label="Cell A").id for _ in range(100)}
+    assert len(ids) == 100
+    assert all(one.startswith("urn:bte:cell-a:") for one in ids)
