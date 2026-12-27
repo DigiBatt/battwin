@@ -20,7 +20,7 @@ version (what you `pip install`) and the **format** version (the BTE spec, in
 
 ## Getting set up
 
-You need Python 3.10 or newer. On Windows, make the environment with `py -3`.
+You need Python 3.11 or newer. On Windows, make the environment with `py -3`.
 
 ```
 py -3 -m venv .venv

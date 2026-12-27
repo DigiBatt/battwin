@@ -7,7 +7,7 @@ name = "battwin"
 version = "0.5.0"
 description = "Battery Twin Envelope (BTE): an open specification and reference SDK for expressing and exchanging battery digital twins"
 readme = {file = "README.md", content-type = "text/markdown"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 license = {file = "LICENSE"}
 authors = [
   {name = "Simon Clark"},
@@ -19,9 +19,10 @@ classifiers = [
   "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3 :: Only",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
   "Topic :: Scientific/Engineering",
 ]
 dependencies = [
@@ -42,9 +43,8 @@ sim = ["pybamm>=26.5,<27", "bpx>=1.1.1,<1.2"]
 fit = ["pybop>=26.3,<27", "pybamm>=25.6,<27"]
 # Reading Parquet time series.
 data = ["pyarrow>=15"]
-# Describing simulations as BattINFO records on disk. battinfo needs Python 3.11; reading
-# from a registry needs no extra.
-records = ["battinfo>=0.8.2,<0.9; python_version >= '3.11'"]
+# Describing simulations as BattINFO records on disk; reading from a registry needs no extra.
+records = ["battinfo>=0.8.2,<0.9"]
 docs = [
   "sphinx>=8",
   "myst-parser>=4",

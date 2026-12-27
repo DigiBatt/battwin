@@ -2,7 +2,7 @@
 
 A twin can be built from the records of a linked battery database such as the [Battery Genome](https://www.battery-genome.org), run on profiles from several sources, and its results written as records of their own. This page goes through the steps. Every `<uid>` stands for the identifier of a record.
 
-Reading works with a plain `pip install battwin` and needs no account, except that time series stored as Parquet need `pip install "battwin[data]"`. Simulating needs `battwin[sim]`, and writing records needs `battwin[records]` on Python 3.11 or newer. battwin never submits anything and never asks for a key.
+Reading works with a plain `pip install battwin` and needs no account, except that time series stored as Parquet need `pip install "battwin[data]"`. Simulating needs `battwin[sim]`, and writing records needs `battwin[records]`. battwin never submits anything and never asks for a key.
 
 ## Pull a twin
 

@@ -4,7 +4,7 @@ In this tutorial you will build a battery digital twin of a real cell, the Molic
 
 The outputs shown are from a real run of every command (2026-08-10, battwin 0.4.0). Your timestamps and hashes will differ; everything else should look the same.
 
-You need Python 3.10 or newer, network access (step 2 dereferences the registry), and about fifteen minutes.
+You need Python 3.11 or newer, network access (step 2 dereferences the registry), and about fifteen minutes.
 
 ## 1. Install battwin
 
