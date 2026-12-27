@@ -8,6 +8,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- A document that declares a `bte_version` other than 0.1.x is refused when it is loaded, hashed or continued. Before, it was hashed by the rule of 0.1.
 - battwin needs Python 3.11 or newer.
 
 ## [0.5.0] - 2026-12-15

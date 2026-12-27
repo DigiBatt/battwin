@@ -91,14 +91,14 @@ def test_a_document_of_format_0_1_keeps_its_hash():
     assert from_dict(_document("0.1.1")).content_hash() == f"sha256:{digest}"
 
 
-@pytest.mark.xfail(raises=AssertionError, reason="any version is loaded and hashed as 0.1")
 def test_a_format_version_battwin_does_not_know_is_refused():
-    try:
+    with pytest.raises(ValueError, match="9.0"):
         from_dict(_document("9.0"))
-    except ValueError as exc:
-        assert "9.0" in str(exc)
-    else:
-        raise AssertionError("loaded")
+    copied = from_dict(_document("0.1.1")).model_copy(update={"bte_version": "9.0"})
+    with pytest.raises(ValueError, match="9.0"):
+        copied.content_hash()
+    with pytest.raises(ValueError, match="9.0"):
+        copied.next_version()
 
 
 @pytest.mark.xfail(
