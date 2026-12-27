@@ -1,9 +1,9 @@
 # Run an ECM simulation
 
-Turn a model binding's ECM Parameter Set into a PyBaMM Thevenin model, run experiments, and get BDF-named results ready to attach to the envelope. Requires the `sim` extra:
+Turn a model binding's ECM Parameter Set into a PyBaMM Thevenin model, run experiments, and get BDF-named results ready to attach to the envelope. Requires the `ecm` extra, or `sim`, which also runs BPX parameter sets:
 
 ```bash
-pip install "battwin[sim]"
+pip install "battwin[ecm]"
 ```
 
 ## Build and run

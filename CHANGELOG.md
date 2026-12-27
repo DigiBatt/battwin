@@ -8,6 +8,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Added
 
+- `battwin[ecm]` installs PyBaMM 26.3 or newer for equivalent-circuit models. Running a BPX set still needs `battwin[sim]`, and says so when PyBaMM is too old or `bpx` is missing.
 - `read_bdf` and `load_dataset` read gzip files, up to 200 MB unpacked.
 
 ### Fixed

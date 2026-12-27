@@ -19,7 +19,18 @@ from battwin.ecm import ecm_ps_problems
 from battwin.sim import build_thevenin, run_experiment, simulate, steps_from_bmgen
 
 pybamm_missing = importlib.util.find_spec("pybamm") is None
-needs_pybamm = pytest.mark.skipif(pybamm_missing, reason="sim tests need battwin[sim] (pybamm)")
+needs_pybamm = pytest.mark.skipif(pybamm_missing, reason="sim tests need battwin[ecm] (pybamm)")
+
+
+def _bpx_runs() -> bool:
+    try:
+        sim_module._require_bpx(sim_module._require_pybamm())
+    except ImportError:
+        return False
+    return True
+
+
+needs_bpx = pytest.mark.skipif(not _bpx_runs(), reason="needs battwin[sim]")
 
 SOCS = [0.05, 0.2, 0.5, 0.8, 1.0]
 TEMPS_K = [283.15, 298.15, 313.15]
@@ -354,7 +365,7 @@ BPX_SET = {
 }
 
 
-@needs_pybamm
+@needs_bpx
 def test_simulate_runs_a_bpx_set_as_the_model_its_header_names():
     document = json.loads(json.dumps(BPX_SET))
     binding = ModelBinding(kind="bpx", name="set", inline=document)
@@ -365,7 +376,7 @@ def test_simulate_runs_a_bpx_set_as_the_model_its_header_names():
     assert document == BPX_SET  # the document handed in is not changed
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_contact_resistance_in_the_user_defined_section_takes_effect():
     document = json.loads(json.dumps(BPX_SET))
     document["Parameterisation"]["User-defined"] = {"Contact resistance [Ohm]": 0.01}
@@ -377,14 +388,14 @@ def test_a_contact_resistance_in_the_user_defined_section_takes_effect():
     assert any("contact resistance of 10.00 mOhm" in warning for warning in with_it.warnings)
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_bpx_set_away_from_its_reference_temperature_warns():
     binding = ModelBinding(kind="bpx", name="set", inline=BPX_SET)
     result = simulate(_twin(binding), ["Rest for 1 minute"], ambient_celsius=10.0)
     assert any("states no entropic change" in warning for warning in result.warnings)
 
 
-@needs_pybamm
+@needs_bpx
 @pytest.mark.parametrize(
     ("step", "initial_soc"),
     [("Discharge at 1C for 3 hours", 1.0), ("Charge at 1C for 3 hours", 0.5)],
@@ -402,7 +413,7 @@ def test_a_run_ends_at_the_voltage_limits_of_the_cell(step, initial_soc):
     assert len({len(values) for values in result.columns.values()}) == 1
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_step_that_cannot_start_is_skipped_and_named():
     steps = ["Charge at 1C until 4.2 V", "Discharge at 1C for 5 minutes", "Rest for 1 minute"]
     result = simulate(
@@ -413,7 +424,7 @@ def test_a_step_that_cannot_start_is_skipped_and_named():
     assert sorted(set(result.columns["step_id"])) == [2.0, 3.0]
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_run_that_starts_outside_the_limits_is_refused():
     with pytest.raises(ValueError, match="outside the limits of the cell from the start"):
         simulate(
@@ -427,14 +438,14 @@ def _bpx(steps, **options):
     return simulate(_twin(ModelBinding(kind="bpx", name="bpx", inline=BPX_SET)), steps, **options)
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_run_that_ends_at_the_voltage_its_last_step_asks_for_is_completed():
     result = _bpx(["Discharge at 1C until 3.0 V"])
     assert result.completed is True and result.warnings == []
     assert result.model_type == "SPMe"
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_run_whose_solver_fails_in_a_later_step_is_not_completed(monkeypatch):
     import pybamm
 
@@ -477,7 +488,7 @@ def test_a_slow_step_of_a_bmgen_program_gets_enough_time():
     assert fast == ["Discharge at 0.8 A until 3.1 V"]
 
 
-@needs_pybamm
+@needs_bpx
 def test_skipped_steps_at_the_end_leave_a_run_completed():
     result = _bpx(["Discharge at 1C until 3.2 V", *["Discharge at 1C until 3.2 V"] * 2])
     assert result.completed is True
@@ -486,13 +497,13 @@ def test_skipped_steps_at_the_end_leave_a_run_completed():
     ]
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_run_without_a_single_step_is_refused():
     with pytest.raises(ValueError, match="none of the steps gave a result"):
         _bpx(["Charge at 1 A until 4.2 V", "Hold at 4.2 V until 0.05 A"])
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_held_voltage_that_drifts_does_not_cut_the_run():
     steps = ["Charge at 3C until 4.2 V", "Hold at 4.2 V until 0.1 A", "Rest for 10 minutes"]
     result = _bpx(steps, initial_soc=0.3)
@@ -502,7 +513,7 @@ def test_a_held_voltage_that_drifts_does_not_cut_the_run():
         assert "let a held voltage drift" in result.warnings[-1]
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_run_that_meets_a_limit_at_once_keeps_what_there_is():
     result = _bpx(["Charge at 1C for 30 minutes"], initial_soc=0.8)
     assert result.completed is False
@@ -510,7 +521,7 @@ def test_a_run_that_meets_a_limit_at_once_keeps_what_there_is():
     assert "in step 1 of 1" in result.warnings[-1]
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_recorded_profile_on_a_full_cell_says_what_to_check():
     profile = {"test_time_second": [0.0, 60.0], "current_ampere": [5.0, 5.0]}
     with pytest.raises(ValueError, match="check initial_soc"):
@@ -543,7 +554,7 @@ def test_the_result_ends_at_the_first_sample_outside_the_limits():
     assert sim_module._within_limits(voltage[:2], 2.5, 4.2) == 2
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_hold_that_runs_away_ends_the_run():
     steps = ["Charge at 2.6C until 4.2 V", "Hold at 4.2 V until 0.1 A", "Rest for 10 minutes"]
     result = _bpx(steps, initial_soc=0.15)
@@ -554,7 +565,7 @@ def test_a_hold_that_runs_away_ends_the_run():
         assert re.search("left the limits of the cell|solver failed", result.warnings[-1])
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_skipped_step_after_the_end_of_the_result_is_not_named():
     steps = ["Discharge at 1C until 2.2 V", "Discharge at 1C until 2.6 V", "Rest for 1 minute"]
     result = _bpx(steps)
@@ -591,7 +602,7 @@ def test_everything_that_can_change_a_result_changes_the_hash():
         assert hashed({**document, **change}) != hashed(document), change
 
 
-@needs_pybamm
+@needs_bpx
 def test_a_skipped_step_before_the_one_that_ends_the_run_is_named():
     steps = ["Rest for 1 minute", "Discharge at 1C until 4.15 V", "Discharge at 3C for 1 hour"]
     result = _bpx(steps, initial_soc=0.5)
@@ -629,3 +640,14 @@ def test_a_long_rest_of_a_bmgen_program_keeps_all_digits():
     step = {"type": "Rest", "value": 1234567, "unit": "Second"}
     program = {"instructions": [{"sequence": [step]}]}
     assert steps_from_bmgen(program, nominal_capacity_ah=1.0) == ["Rest for 1234567 seconds"]
+
+
+@pytest.mark.parametrize(
+    ("version", "bpx", "found"),
+    [("26.3.0", True, "PyBaMM 26.3.0 is installed"), ("26.12.1", False, "bpx is not installed")],
+)
+def test_a_bpx_set_says_which_packages_it_needs(monkeypatch, version, bpx, found):
+    pybamm = type("PyBaMM", (), {"__version__": version})
+    monkeypatch.setattr(sim_module.importlib.util, "find_spec", lambda name: bpx or None)
+    with pytest.raises(ImportError, match=f"{found}.*battwin.sim"):
+        sim_module._bpx_model(pybamm, {}, 25.0, [])

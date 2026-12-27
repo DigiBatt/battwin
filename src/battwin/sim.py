@@ -33,6 +33,7 @@ errors:
 from __future__ import annotations
 
 import hashlib
+import importlib.util
 import json
 import logging
 import math
@@ -86,9 +87,23 @@ def _require_pybamm() -> Any:
     except ImportError as exc:
         raise ImportError(
             "simulation requires the optional dependency pybamm; install it with: "
-            'pip install "battwin[sim]"'
+            'pip install "battwin[sim]", or "battwin[ecm]" for equivalent-circuit models only'
         ) from exc
     return pybamm
+
+
+def _require_bpx(pybamm: Any) -> None:
+    release = re.match(r"([0-9]+)\.([0-9]+)", pybamm.__version__)
+    if release and tuple(map(int, release.groups())) < (26, 5):
+        found = f"PyBaMM {pybamm.__version__} is installed"
+    elif importlib.util.find_spec("bpx") is None:
+        found = "bpx is not installed"
+    else:
+        return
+    raise ImportError(
+        f"running a BPX set needs PyBaMM 26.5 or newer and bpx, but {found}; install them "
+        'with: pip install "battwin[sim]"'
+    )
 
 
 @dataclass
@@ -601,6 +616,7 @@ def _bpx_model(
     pybamm: Any, document: dict[str, Any], ambient_celsius: float, warnings: list[str]
 ) -> tuple[Any, Any, str]:
     """The PyBaMM model and parameter values of a BPX document, isothermal."""
+    _require_bpx(pybamm)
     # A copy, because it is completed below and PyBaMM rewrites what it is given.
     document = json.loads(json.dumps(document))
     for section in ("Parameterisation", "State", "Validation"):
