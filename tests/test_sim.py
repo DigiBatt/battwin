@@ -190,7 +190,7 @@ def test_simulate_runs_the_bound_ecm_on_steps():
     result = simulate(_twin(ECM_BINDING), ["Discharge at 1C for 10 minutes", "Rest for 5 minutes"])
     assert result.model == "ecm (Thevenin)"
     assert result.profile["steps"][1] == "Rest for 5 minutes"
-    assert set(result.columns["step_index"]) == {1.0, 2.0}
+    assert set(result.columns["step_id"]) == {1.0, 2.0}
     assert result.columns["current_ampere"][1] == pytest.approx(-4.5)
     assert len({len(v) for v in result.columns.values()}) == 1
 
@@ -410,7 +410,7 @@ def test_a_step_that_cannot_start_is_skipped_and_named():
     )
     assert result.completed is True
     assert any("step 1 of 3" in warning for warning in result.warnings)
-    assert sorted(set(result.columns["step_index"])) == [2.0, 3.0]
+    assert sorted(set(result.columns["step_id"])) == [2.0, 3.0]
 
 
 @needs_pybamm
@@ -497,7 +497,7 @@ def test_a_held_voltage_that_drifts_does_not_cut_the_run():
     steps = ["Charge at 3C until 4.2 V", "Hold at 4.2 V until 0.1 A", "Rest for 10 minutes"]
     result = _bpx(steps, initial_soc=0.3)
     assert result.completed is True
-    assert result.columns["step_index"][-1] == 3.0
+    assert result.columns["step_id"][-1] == 3.0
     if max(result.columns["voltage_volt"]) > 4.205:
         assert "let a held voltage drift" in result.warnings[-1]
 
@@ -549,7 +549,7 @@ def test_a_hold_that_runs_away_ends_the_run():
     result = _bpx(steps, initial_soc=0.15)
     assert max(result.columns["voltage_volt"]) <= 4.25
     # PyBaMM 26.5 gives up here, and 26.12 returns a voltage that climbs far beyond the limit.
-    if result.columns["step_index"][-1] < 3:
+    if result.columns["step_id"][-1] < 3:
         assert result.completed is False
         assert re.search("left the limits of the cell|solver failed", result.warnings[-1])
 

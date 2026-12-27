@@ -8,6 +8,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- `simulate` writes the number of the experiment step as `step_id`. It was `step_index`, which BDF defines as a counter of the rows within a step. `read_bdf` leaves a `step_index` column in a file under its own name, since files use it for both.
 - A document that declares a `bte_version` other than 0.1.x is refused when it is loaded, hashed or continued. Before, it was hashed by the rule of 0.1.
 - battwin needs Python 3.11 or newer.
 

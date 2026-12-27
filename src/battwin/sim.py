@@ -471,7 +471,7 @@ def simulate(
         "current_ampere": [-float(v) for v in solution["Current [A]"].entries],
     }
     if steps is not None:
-        columns["step_index"] = _step_index(solution, ran.numbers, columns["test_time_second"])
+        columns["step_id"] = _step_ids(solution, ran.numbers, columns["test_time_second"])
     if soc is not None:
         columns["state_of_charge"] = [float(v) for v in solution[soc].entries]
     if temperature is not None:
@@ -479,7 +479,7 @@ def simulate(
     limits = document["Parameterisation"]["Cell"]
     lower = float(limits["Lower voltage cut-off [V]"])
     upper = float(limits["Upper voltage cut-off [V]"])
-    numbers = columns.get("step_index", [])
+    numbers = columns.get("step_id", [])
     slack = _slack(steps or [], numbers, lower, upper)
     kept = _within_limits(columns["voltage_volt"], lower, upper, slack)
     if kept < len(columns["voltage_volt"]):
@@ -778,7 +778,7 @@ def _within_limits(
     return len(voltage)
 
 
-def _step_index(solution: Any, numbers: list[int], times: list[float]) -> list[float]:
+def _step_ids(solution: Any, numbers: list[int], times: list[float]) -> list[float]:
     """The 1-based number of the experiment step each output time belongs to."""
     index: list[float] = []
     for number, cycle in zip(numbers, solution.cycles):

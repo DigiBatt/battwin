@@ -104,15 +104,12 @@ def simulated() -> dict[str, list[float]]:
 
 
 @needs_pybamm
-@pytest.mark.xfail(raises=KeyError, reason="the step number is written as step_index")
 def test_the_step_of_the_program_is_the_step_id(simulated):
     assert sorted(set(simulated["step_id"])) == [1, 2]
 
 
 @needs_pybamm
 @needs_batterydf
-@pytest.mark.xfail(raises=AssertionError, reason="batterydf reads step_index as a row counter")
-@pytest.mark.filterwarnings("ignore:Legacy BDF column labels")
 def test_batterydf_reads_a_simulation_under_the_same_names(simulated, tmp_path):
     read = _through_batterydf(write_bdf(simulated, tmp_path / "run.bdf.csv"))
     written = {name: values for name, values in simulated.items() if name in QUANTITIES}
