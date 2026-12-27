@@ -23,12 +23,14 @@ publisher key.
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import io
 import json
 import math
 import re
 import urllib.error
+import zlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -345,15 +347,20 @@ def _path_of(file: DataFile) -> str:
     return path.removesuffix("/content")
 
 
+def _series_path_of(file: DataFile) -> str:
+    """The same without ``.gz``, since a time series is unpacked when it is read."""
+    return _path_of(file).removesuffix(".gz")
+
+
 def _time_series(files: Iterable[DataFile]) -> DataFile | None:
     """The BDF file of a dataset: by role first, then by name."""
     usable = [f for f in files if f.role not in _OTHER_ROLES]
     for role in _BDF_ROLES:
         for file in usable:
-            if file.role == role and _path_of(file).endswith((".csv", ".parquet")):
+            if file.role == role and _series_path_of(file).endswith((".csv", ".parquet")):
                 return file
     for file in usable:
-        if _path_of(file).endswith((".bdf.csv", ".bdf.parquet", ".bdf")):
+        if _series_path_of(file).endswith((".bdf.csv", ".bdf.parquet", ".bdf")):
             return file
     return None
 
@@ -450,7 +457,7 @@ def load_dataset(
     :func:`fetch_dataset`.
     """
     file = _series_file(iri, fetch)
-    if _path_of(file).endswith(".parquet"):
+    if _series_path_of(file).endswith(".parquet"):
         _require_pyarrow()  # before the download rather than after it
     return _parse_bdf(_checked(file, download, _MAX_LOAD_BYTES))
 
@@ -476,7 +483,7 @@ def load_parameters(
 
 
 def read_bdf(path: str | Path) -> dict[str, list[float]]:
-    """Read a BDF file, CSV or Parquet, as columns under their machine-readable BDF names.
+    """Read a BDF file, CSV or Parquet, also gzipped, as columns under their machine-readable BDF names.
 
     Columns that hold anything but numbers are left out, so instrument text
     (step labels, states) does not get in the way of the numeric ones. Columns
@@ -486,7 +493,24 @@ def read_bdf(path: str | Path) -> dict[str, list[float]]:
     return _parse_bdf(Path(path).read_bytes())
 
 
+def _unpacked(body: bytes) -> bytes:
+    """``body`` without its gzip compression, up to the size :func:`load_dataset` reads."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+            content = stream.read(_MAX_LOAD_BYTES + 1)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError(f"the gzip file is damaged: {exc}") from exc
+    if len(content) > _MAX_LOAD_BYTES:
+        raise ValueError(
+            f"the gzip file holds more than {_MAX_LOAD_BYTES // 1024**2} MB, too much to load at "
+            "once; unpack it and read the part you need"
+        )
+    return content
+
+
 def _parse_bdf(body: bytes) -> dict[str, list[float]]:
+    if body[:2] == b"\x1f\x8b":
+        body = _unpacked(body)
     columns = _parquet_columns(body) if body[:4] == b"PAR1" else _csv_columns(body)
     if columns and not any(columns.values()):
         raise ValueError("the BDF file has no data rows")

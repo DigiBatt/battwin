@@ -6,6 +6,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+### Added
+
+- `read_bdf` and `load_dataset` read gzip files, up to 200 MB unpacked.
+
 ### Changed
 
 - `read_bdf` and `load_dataset` convert more units to those of BDF: milli-, kilo- and mega-units, minutes, hours, kelvin, kPa, MPa and bar. Percentages become fractions. The case of a unit decides between milli and mega. A time, voltage or current in a unit that is not known is refused, and any other column keeps its own name.

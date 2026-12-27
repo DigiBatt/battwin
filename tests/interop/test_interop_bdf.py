@@ -167,14 +167,12 @@ def test_two_columns_of_one_quantity_are_both_kept(tmp_path):
     assert (read["step_time_second"], read["step_time_hour"]) == ([60, 180], [2, 4])
 
 
-@pytest.mark.xfail(raises=(csv.Error, ValueError), reason="gzip files are not unpacked")
 def test_a_compressed_file_is_read(tmp_path):
     path = tmp_path / "x.bdf.csv.gz"
     path.write_bytes(gzip.compress(CSV.format(label="", first="", second="").encode()))
     assert read_bdf(path)["voltage_volt"] == [4.1, 4.0]
 
 
-@pytest.mark.xfail(raises=ValueError, reason="a .csv.gz file is not taken for a time series")
 def test_a_compressed_file_of_a_dataset_is_found():
     url = "https://files.example.org/rate.bdf.csv.gz"
     record = {"distributions": [{"access_url": url, "role": "processed"}]}
@@ -185,6 +183,18 @@ def test_a_compressed_file_of_a_dataset_is_found():
         download=lambda address: body,
     )
     assert read["voltage_volt"] == [4.1, 4.0]
+
+
+def test_a_compressed_file_that_is_too_large_or_damaged_is_refused(tmp_path, monkeypatch):
+    path = tmp_path / "x.bdf.csv.gz"
+    body = gzip.compress(CSV.format(label="", first="", second="").encode())
+    path.write_bytes(body[:-10])
+    with pytest.raises(ValueError, match="damaged"):
+        read_bdf(path)
+    path.write_bytes(body)
+    monkeypatch.setattr("battwin.genome._MAX_LOAD_BYTES", 20)
+    with pytest.raises(ValueError, match="too much to load"):
+        read_bdf(path)
 
 
 def test_the_neighbouring_packages_are_installed():
