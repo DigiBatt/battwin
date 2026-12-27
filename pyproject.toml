@@ -71,6 +71,8 @@ battwin = ["schemas/*.json", "context/*.jsonld", "shapes/*.ttl", "py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# A test that shows a known disagreement fails once the disagreement is settled.
+xfail_strict = true
 
 [tool.mypy]
 

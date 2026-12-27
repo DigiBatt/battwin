@@ -70,6 +70,29 @@ jobs:
       - name: Test
         run: pytest -q
 
+  # battwin beside the newest releases of the packages it exchanges data with.
+  interop:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install --upgrade --upgrade-strategy eager -e ".[dev,shacl,sim,data,records]" batterydf
+
+      - name: Test
+        env:
+          BATTWIN_INTEROP: "1"
+          PYBAMM_DISABLE_TELEMETRY: "true"
+        run: pytest -q -rxs tests/interop
+
   # The wheel that publish.yml would upload, installed as a user would install it.
   package:
     runs-on: ubuntu-latest
