@@ -41,7 +41,7 @@ UNIT_VARIANTS = [
 ]
 
 
-def _file(path: Path, label: str, values: tuple[float, float]) -> Path:
+def _file(path: Path, label: str, values: tuple[object, object]) -> Path:
     text = CSV.format(label=f",{label}", first=f",{values[0]}", second=f",{values[1]}")
     path.write_text(text, encoding="utf-8")
     return path
@@ -125,17 +125,46 @@ def test_batterydf_converts_the_unit(tmp_path, label, values, name, expected):
     assert read[name] == pytest.approx(expected)
 
 
-@pytest.mark.xfail(raises=KeyError, reason="only time, voltage and current are converted")
 @pytest.mark.parametrize(("label", "values", "name", "expected"), UNIT_VARIANTS)
 def test_battwin_converts_the_unit(tmp_path, label, values, name, expected):
     read = read_bdf(_file(tmp_path / "x.bdf.csv", label, values))
     assert read[name] == pytest.approx(expected)
 
 
-@pytest.mark.xfail(raises=AssertionError, reason="a percentage is read as a fraction")
 def test_a_state_of_charge_in_percent_is_not_taken_for_a_fraction(tmp_path):
     read = read_bdf(_file(tmp_path / "x.bdf.csv", "State of Charge / %", (100, 99)))
-    assert read.get("state_of_charge", [1.0, 0.99]) == pytest.approx([1.0, 0.99])
+    assert read["state_of_charge"] == pytest.approx([1.0, 0.99])
+
+
+def test_milli_and_mega_are_told_apart(tmp_path):
+    small = read_bdf(_file(tmp_path / "small.bdf.csv", "Power / mW", (1, 2)))
+    large = read_bdf(_file(tmp_path / "large.bdf.csv", "Power / MW", (1, 2)))
+    assert (small["power_watt"], large["power_watt"]) == ([0.001, 0.002], [1e6, 2e6])
+
+
+def test_a_unit_that_is_not_known_is_not_guessed(tmp_path):
+    path = _file(tmp_path / "x.bdf.csv", "Power / MJ", (1, 2))
+    assert read_bdf(path)["power_mj"] == [1, 2]
+    path.write_text(path.read_text().replace("Voltage / V", "Voltage / MV"))
+    with pytest.raises(ValueError, match="there is voltage_mv, which is not converted"):
+        read_bdf(path)
+
+
+def test_a_temperature_difference_gets_no_offset(tmp_path):
+    read = read_bdf(_file(tmp_path / "x.bdf.csv", "Temperature Rise / K", (1, 2)))
+    assert read["temperature_rise_kelvin"] == [1, 2]
+
+
+def test_a_unit_written_out_in_full_is_converted(tmp_path):
+    header = "charging_capacity_ampere_hour,charging_energy_watt_hour"
+    read = read_bdf(_file(tmp_path / "x.bdf.csv", header, ("1,2", "3,4")))
+    assert (read["charging_capacity_ah"], read["charging_energy_wh"]) == ([1, 3], [2, 4])
+
+
+def test_two_columns_of_one_quantity_are_both_kept(tmp_path):
+    path = _file(tmp_path / "x.bdf.csv", "Step Time / min,Step Time / h", ("1,2", "3,4"))
+    read = read_bdf(path)
+    assert (read["step_time_second"], read["step_time_hour"]) == ([60, 180], [2, 4])
 
 
 @pytest.mark.xfail(raises=(csv.Error, ValueError), reason="gzip files are not unpacked")
