@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -49,3 +50,16 @@ def read_json(path: str | Path) -> Any:
     if path.stat().st_size > _MAX_JSON_BYTES:
         raise ValueError(f"the file is larger than {_MAX_JSON_BYTES // 1024**2} MB")
     return parse_json(path.read_text(encoding="utf-8"))
+
+
+def file_inside(folder: str | Path, reference: str) -> Path:
+    """The path of the file a document refers to, which has to lie inside ``folder``."""
+    root = Path(os.path.abspath(folder))
+    # First by the text alone, because looking up a network path already contacts its host.
+    path = Path(os.path.abspath(root / reference))
+    if not path.is_relative_to(root) or not path.resolve().is_relative_to(root.resolve()):
+        raise ValueError(
+            f"the document refers to the file {reference!r}, which is outside {str(folder)!r}; "
+            "set base_dir to a folder that contains it if you trust the document"
+        )
+    return path

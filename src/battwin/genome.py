@@ -206,7 +206,17 @@ def pull(
     An answer that holds no BattINFO record raises ``ValueError``, rather than
     giving a twin with nothing in it.
     """
-    get = fetch or fetch_battinfo_record
+    parameters_named = [parameters] if isinstance(parameters, str) else list(parameters or ())
+    datasets_named: list[str] = []
+    if not isinstance(datasets, bool):
+        datasets_named = [datasets] if isinstance(datasets, str) else list(datasets)
+    named = {*parameters_named, *datasets_named}
+
+    def get(of: str) -> dict[str, Any]:
+        if fetch:
+            return fetch(of)
+        return fetch_battinfo_record(of, origin=of if of in named else iri)
+
     cache: dict[str, dict[str, Any]] = {}
 
     def record(of: str) -> dict[str, Any]:
@@ -245,11 +255,10 @@ def pull(
     if datasets is not False:
         wanted += _linked_datasets(record(iri))
         if not isinstance(datasets, bool):
-            wanted += [datasets] if isinstance(datasets, str) else list(datasets)
+            wanted += datasets_named
     links = [_data_link(one, record(one)) for one in dict.fromkeys(wanted)]
 
-    named = [parameters] if isinstance(parameters, str) else list(parameters or ())
-    models = [_model_binding(one, record(one)) for one in named]
+    models = [_model_binding(one, record(one)) for one in parameters_named]
     return envelope.model_copy(update={"data": links, "models": models})
 
 
@@ -380,9 +389,14 @@ def _parameter_file(files: Iterable[DataFile]) -> DataFile | None:
     return bpx[0] if bpx else None
 
 
-def _checked(file: DataFile, download: Download | None, max_bytes: int | None = None) -> bytes:
+def _checked(
+    file: DataFile, download: Download | None, origin: str, max_bytes: int | None = None
+) -> bytes:
     try:
-        body = download(file.url) if download else open_url(file.url, max_bytes=max_bytes)
+        if download:
+            body = download(file.url)
+        else:
+            body = open_url(file.url, max_bytes=max_bytes, origin=origin)
     except urllib.error.HTTPError as exc:
         if exc.code not in (401, 403):
             raise
@@ -444,7 +458,7 @@ def fetch_dataset(
     folder.mkdir(parents=True, exist_ok=True)
     path = file.url.split("?")[0].removesuffix("/content")
     target = folder / re.sub(r"[^\w.\-]+", "_", path.rsplit("/", 1)[-1])
-    target.write_bytes(_checked(file, download))
+    target.write_bytes(_checked(file, download, iri))
     return target
 
 
@@ -460,7 +474,7 @@ def load_dataset(
     file = _series_file(iri, fetch)
     if _series_path_of(file).endswith(".parquet"):
         _require_pyarrow()  # before the download rather than after it
-    return _parse_bdf(_checked(file, download, _MAX_LOAD_BYTES))
+    return _parse_bdf(_checked(file, download, iri, _MAX_LOAD_BYTES))
 
 
 def load_parameters(
@@ -474,7 +488,7 @@ def load_parameters(
     file = _parameter_file(data_files(iri, fetch=fetch))
     if file is None:
         raise ValueError(f"{iri}: the record has no BPX file")
-    doc = parse_json(_checked(file, download))
+    doc = parse_json(_checked(file, download, iri))
     if not isinstance(doc, dict):
         raise ValueError(f"{file.url}: not a BPX document")
     return {key: value for key, value in doc.items() if key not in ("Metadata", "@context")}

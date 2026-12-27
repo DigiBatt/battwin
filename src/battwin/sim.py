@@ -37,12 +37,13 @@ import json
 import logging
 import math
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
-from ._sources import read_json
+from ._sources import file_inside, read_json
 
 if TYPE_CHECKING:
     from .envelope import ModelBinding, TwinEnvelope
@@ -351,6 +352,7 @@ def simulate(
     ambient_celsius: float = 25.0,
     period_s: float = 10.0,
     base_dir: str | Path = ".",
+    allow_hosts: Collection[str] = (),
     var_pts: Mapping[str, int] | None = None,
     profile_source: str | None = None,
 ) -> SimulationResult:
@@ -374,13 +376,16 @@ def simulate(
     ``initial_soc``, from 0 to 1, is where the run starts. ``period_s`` is the output interval
     of experiment steps; a current profile is returned at its own times.
     ``profile_source`` is the IRI a recorded profile came from, kept with the
-    result. Files a binding names by relative path are read from ``base_dir``.
+    result. A file that a binding names is read if it lies inside
+    ``base_dir``. A web address is fetched if its host is one of ``allow_hosts``, such as
+    ``["w3id.org"]`` for a twin made by :func:`battwin.pull`. Redirects are followed, but not
+    to an address on a private network.
     """
     pybamm = _require_pybamm()
     if not 0 <= initial_soc <= 1:
         raise ValueError(f"initial_soc is a fraction from 0 to 1, not {initial_soc!r}")
     binding = _binding(twin, model)
-    document = _payload(binding, Path(base_dir))
+    document = _payload(binding, Path(base_dir), allow_hosts)
     warnings: list[str] = []
     stopped: str | None = None  # why the run ended before its profile did
 
@@ -562,7 +567,7 @@ def _binding(twin: TwinEnvelope, name: str | None) -> ModelBinding:
     return twin.models[0]
 
 
-def _payload(binding: ModelBinding, base_dir: Path) -> dict[str, Any]:
+def _payload(binding: ModelBinding, base_dir: Path, allow_hosts: Collection[str]) -> dict[str, Any]:
     if binding.kind not in ("bpx", "custom"):
         raise ValueError(f"cannot run a {binding.kind!r} binding, only BPX and ECM parameter sets")
     if binding.inline is not None:
@@ -572,9 +577,17 @@ def _payload(binding: ModelBinding, base_dir: Path) -> dict[str, Any]:
         if source.startswith(("https://", "http://")):
             from .genome import load_parameters
 
+            host = urlsplit(source).hostname or ""
+            allowed = [allow_hosts] if isinstance(allow_hosts, str) else allow_hosts
+            if host not in {name.lower() for name in allowed}:
+                raise ValueError(
+                    f"the model {binding.name!r} is on the web at {source}; pass "
+                    f"allow_hosts=[{host!r}] to fetch it"
+                )
+
             document = load_parameters(source)
         else:
-            document = read_json(base_dir / source)
+            document = read_json(file_inside(base_dir, source))
     if binding.kind == "custom":
         from .ecm import ecm_ps_problems
 

@@ -208,7 +208,9 @@ def test_pull_reads_the_rest_api_shape():
 
 
 def test_cli_pull(tmp_path, monkeypatch):
-    monkeypatch.setattr("battwin.genome.fetch_battinfo_record", _fetch)
+    monkeypatch.setattr(
+        "battwin.genome.fetch_battinfo_record", lambda iri, origin=None: _fetch(iri)
+    )
     out = tmp_path / "cell.twin.json"
     assert cli.main(["pull", CELL, "--parameters", PARAMETERS, "-o", str(out)]) == 0
     doc = json.loads(out.read_text(encoding="utf-8"))
@@ -536,13 +538,13 @@ def _answers(monkeypatch, *answers):
     waits: list[float] = []
     queue = list(answers)
 
-    def urlopen(request, timeout):
+    def open_address(request, timeout, origin):
         answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
         return answer if isinstance(answer, _Answer) else _Answer(answer)
 
-    monkeypatch.setattr(battinfo_module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(battinfo_module, "open_address", open_address)
     monkeypatch.setattr(battinfo_module.time, "sleep", waits.append)
     return waits
 

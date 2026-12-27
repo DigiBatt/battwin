@@ -36,6 +36,7 @@ from typing import Any
 
 from ._sources import parse_json
 from ._version import __version__
+from ._web import open_address
 from .envelope import (
     Identity,
     Provenance,
@@ -66,6 +67,7 @@ def open_url(
     timeout_s: float = _TIMEOUT_S,
     retries: int = _RETRIES,
     max_bytes: int | None = None,
+    origin: str | None = None,
 ) -> bytes:
     """GET ``url`` and return the body, waiting and asking again while the host is busy.
 
@@ -74,6 +76,10 @@ def open_url(
     than a minute). A connection that drops or times out is tried twice more.
     Every other error propagates on the first answer. A body of more than
     ``max_bytes`` raises :class:`OverflowError` and is not read to its end.
+
+    ``origin`` is the address the caller named, when ``url`` comes out of a record found
+    there. An address on this machine or a private network raises ``ValueError``, also after a
+    redirect, unless ``origin`` is on one too.
     """
     headers = {
         # Some hosts on the redirect chain (w3id.org, CDN fronts) reject
@@ -86,7 +92,7 @@ def open_url(
     busy = dropped = 0
     while True:
         try:
-            with urllib.request.urlopen(request, timeout=timeout_s) as response:
+            with open_address(request, timeout_s, origin or url) as response:
                 stated = str(response.headers.get("Content-Length") or "")
                 length = int(stated) if stated.isdecimal() else None
                 if max_bytes is not None and length is not None and length > max_bytes:
@@ -119,7 +125,9 @@ def _wait_seconds(retry_after: str | None, attempt: int) -> float:
     return min(named if named is not None and named >= 0 else 2.0 ** (attempt + 1), _MAX_WAIT_S)
 
 
-def fetch_battinfo_record(iri: str, *, timeout_s: float = _TIMEOUT_S) -> dict[str, Any]:
+def fetch_battinfo_record(
+    iri: str, *, timeout_s: float = _TIMEOUT_S, origin: str | None = None
+) -> dict[str, Any]:
     """Dereference ``iri`` (following redirects) and return the JSON record.
 
     Sends ``Accept: application/json``; w3id.org IRIs 303-redirect to the
@@ -127,13 +135,18 @@ def fetch_battinfo_record(iri: str, *, timeout_s: float = _TIMEOUT_S) -> dict[st
     asked again a few times. Raises ``ValueError`` for a non-HTTP IRI or a non-object
     payload, and lets network errors (``urllib.error.URLError``, an ``OSError``
     subclass) propagate for the caller to surface. An answer of more than 50 MB
-    raises ``ValueError``.
+    raises ``ValueError``. ``origin`` is the address the caller named, when ``iri`` comes
+    out of the record found there: a public record may not lead to a private address.
     """
     if not iri.startswith(("https://", "http://")):
         raise ValueError(f"not an HTTP(S) IRI: {iri!r}")
     try:
         payload = open_url(
-            iri, accept="application/json", timeout_s=timeout_s, max_bytes=_MAX_RECORD_BYTES
+            iri,
+            accept="application/json",
+            timeout_s=timeout_s,
+            max_bytes=_MAX_RECORD_BYTES,
+            origin=origin,
         )
     except OverflowError as exc:
         raise ValueError(f"{iri}: the answer is too large for a record") from exc

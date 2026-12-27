@@ -19,6 +19,9 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- `simulate` fetches a model from the web only if its host is in the new argument `allow_hosts`, for example `simulate(twin, steps, allow_hosts=["w3id.org"])`, and reads a model file only inside `base_dir`.
+- Files and records named by a record, and redirects, are not followed from a public address to one on a private network. A registry on your own network still works.
+- SHACL validation reports a context given as an address or file name instead of fetching it.
 - NaN and infinity are refused anywhere in an envelope or parameter set, as is nesting of more than 200 levels. JSON has no such numbers, and other parsers reject the file. JSON files of more than 200 MB are refused.
 - A generated twin `id` ends in 16 random characters. Two twins with the same label made on the same day had the same `id` before. Existing identifiers stay as they are.
 - `read_bdf` and `load_dataset` convert more units to those of BDF: milli-, kilo- and mega-units, minutes, hours, kelvin, kPa, MPa and bar. Percentages become fractions. The case of a unit decides between milli and mega. A time, voltage or current in a unit that is not known is refused, and any other column keeps its own name.
