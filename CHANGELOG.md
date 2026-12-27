@@ -10,6 +10,10 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 - `read_bdf` and `load_dataset` read gzip files, up to 200 MB unpacked.
 
+### Fixed
+
+- `simulate` runs BPX sets with a blend of two active materials in an electrode. They failed with a `KeyError`. A blend of three or more is refused.
+
 ### Changed
 
 - `read_bdf` and `load_dataset` convert more units to those of BDF: milli-, kilo- and mega-units, minutes, hours, kelvin, kPa, MPa and bar. Percentages become fractions. The case of a unit decides between milli and mega. A time, voltage or current in a unit that is not known is refused, and any other column keeps its own name.

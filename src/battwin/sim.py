@@ -402,7 +402,11 @@ def simulate(
     if binding.kind == "bpx":
         pybamm_model, values, label = _bpx_model(pybamm, document, ambient_celsius, warnings)
         solve_options["initial_soc"] = initial_soc
-        points = {"x_n": 20, "x_s": 20, "x_p": 20, "r_n": 30, "r_p": 30, **(var_pts or {})}
+        points = {"x_n": 20, "x_s": 20, "x_p": 20, "r_n": 30, "r_p": 30}
+        for radius, phases in zip(("r_n", "r_p"), _phases(document)):
+            if phases == "2":  # a mesh for the particles of each material
+                points |= {f"{radius}_prim": 30, f"{radius}_sec": 30}
+        points |= var_pts or {}
         voltage, temperature, soc = "Voltage [V]", None, None
     else:
         build = build_thevenin(document, initial_soc=initial_soc, ambient_celsius=ambient_celsius)
@@ -589,16 +593,24 @@ def _bpx_model(
     entropic = "Entropic change coefficient [V.K-1]"
     unstated = []
     for name in ("Negative electrode", "Positive electrode"):
-        electrode = parameterisation.get(name)
-        if (
-            isinstance(electrode, dict)
-            and entropic not in electrode
-            and "Particle" not in electrode
-        ):
-            # Optional in BPX, required by PyBaMM. It only matters away from the
-            # reference temperature.
-            electrode[entropic] = 0.0
-            unstated.append(name.lower())
+        materials = _materials(parameterisation.get(name))
+        if len(materials) > 2:
+            raise ValueError(
+                f"the {name.lower()} blends {len(materials)} materials; PyBaMM runs at most two"
+            )
+        if len(materials) == 1 and "Particle" in parameterisation[name]:
+            # PyBaMM fails on a blend of one; it is the same as an electrode without a blend.
+            electrode = parameterisation[name]
+            del electrode["Particle"]
+            electrode.update(materials[0])
+            materials = [electrode]
+        for material in materials:
+            if entropic not in material:
+                # Optional in BPX, required by PyBaMM. It only matters away from the
+                # reference temperature.
+                material[entropic] = 0.0
+                if name.lower() not in unstated:
+                    unstated.append(name.lower())
     kelvin = 273.15 + float(ambient_celsius)
     cell = parameterisation.get("Cell", {})
     if unstated and abs(cell.get("Reference temperature [K]", kelvin) - kelvin) > 0.5:
@@ -608,6 +620,7 @@ def _bpx_model(
         )
     extra = parameterisation.get("User-defined", {})
     resistance = extra.get("Contact resistance [Ohm]") if isinstance(extra, dict) else None
+    phases = _phases(document)  # before PyBaMM rewrites the document
     values = pybamm.ParameterValues.create_from_bpx_obj(document)
     updates: dict[str, Any] = {
         "Ambient temperature [K]": kelvin,
@@ -622,9 +635,11 @@ def _bpx_model(
         raise ValueError(f"cannot run a BPX set for model {header!r}, only {sorted(models)}")
     # PyBaMM reads the values in the User-defined section, but a contact
     # resistance has no effect until the model is told to include one.
-    options: dict[str, str] | None = None
+    options: dict[str, Any] = {}
+    if "2" in phases:
+        options["particle phases"] = phases
     if isinstance(resistance, (int, float)) and resistance > 0:
-        options = {"contact resistance": "true"}
+        options["contact resistance"] = "true"
         warnings.append(
             f"The model includes the contact resistance of {resistance * 1e3:.2f} mOhm from the "
             "User-defined section."
@@ -633,7 +648,25 @@ def _bpx_model(
         values.update(updates, check_already_exists=False)
     except TypeError:  # PyBaMM 26.12 dropped the check and the argument
         values.update(updates)
-    return models[header](options=options), values, header
+    return models[header](options=options or None), values, header
+
+
+def _materials(electrode: Any) -> list[dict[str, Any]]:
+    """The blocks of an electrode that hold its active materials: one for each of a blend."""
+    if not isinstance(electrode, dict):
+        return []
+    blend = electrode.get("Particle")
+    return list(blend.values()) if isinstance(blend, dict) else [electrode]
+
+
+def _phases(document: Mapping[str, Any]) -> tuple[str, str]:
+    """How many active materials the negative and the positive electrode have."""
+    electrodes = document.get("Parameterisation", {})
+    negative, positive = (
+        str(max(1, len(_materials(electrodes.get(name)))))
+        for name in ("Negative electrode", "Positive electrode")
+    )
+    return negative, positive
 
 
 def _current_profile(
