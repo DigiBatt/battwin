@@ -13,7 +13,8 @@ battwin context  > twin-envelope.context.jsonld
 
 Or take them straight from the package source:
 
-- JSON Schema (Draft 2020-12): [`src/battwin/schemas/twin-envelope.schema.json`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/schemas/twin-envelope.schema.json)
+- JSON Schema (Draft 2020-12) of format 0.2: [`src/battwin/schemas/twin-envelope-0.2.schema.json`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/schemas/twin-envelope-0.2.schema.json)
+- JSON Schema of format 0.1: [`src/battwin/schemas/twin-envelope.schema.json`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/schemas/twin-envelope.schema.json), also printed by `battwin schema --bte-version 0.1`
 - JSON-LD context: [`src/battwin/context/twin-envelope.context.jsonld`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/context/twin-envelope.context.jsonld)
 - SHACL shapes: [`src/battwin/shapes/twin-envelope.shapes.ttl`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/shapes/twin-envelope.shapes.ttl)
 - ECM-PS JSON Schema: [`src/battwin/schemas/ecm-params.schema.json`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/schemas/ecm-params.schema.json)
@@ -24,4 +25,4 @@ The JSON Schema is deliberately strict enough to stand on its own: structure, ty
 
 ## Reproduce the content hash
 
-The hash needs no battwin code: serialize with sorted keys, `(",", ":")` separators, UTF-8, null-valued fields omitted, datetimes in canonical UTC-`Z` form, then `"sha256:" + hex(sha256(bytes))`. The normative definition is [SPEC §4](../reference/specification.md#4-versioning-and-immutability).
+The hash needs no battwin code: it is the SHA-256 of the document as RFC 8785 writes it, without `@context`, `@id` and `@type`. [Verify a version chain](verify-chain.md) shows how, and the normative definition is [SPEC §4](../reference/specification.md#4-versioning-and-immutability).

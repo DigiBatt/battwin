@@ -86,7 +86,7 @@ battwin schema   > twin-envelope.schema.json
 battwin context  > twin-envelope.context.jsonld
 ```
 
-Print the packaged JSON Schema and JSON-LD context to stdout, so non-Python consumers can pull the language-neutral contracts without touching the SDK.
+Print the packaged JSON Schema and JSON-LD context to stdout (`--bte-version 0.1` gives the schema of format 0.1), so non-Python consumers can pull the language-neutral contracts without touching the SDK.
 
 ## Exit codes
 

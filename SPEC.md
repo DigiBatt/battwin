@@ -1,6 +1,6 @@
 # Battery Twin Envelope (BTE) Specification
 
-**Version:** 0.1.1 (draft)
+**Version:** 0.2 (draft)
 **Status:** Draft for community review
 **Editor:** Simon Clark
 **License:** Apache-2.0 (specification text and reference implementation)
@@ -49,31 +49,25 @@ JSON-LD rendering is defined in §6.
 
 | Field | Type | Req. | Meaning |
 |---|---|---|---|
-| `bte_version` | string | MUST | Spec version this document conforms to (`0.1.x`). |
+| `bte_version` | string | MUST | The format of this document, `0.2`. Appendix A covers `0.1.x`. |
 | `id` | string | MUST | Stable identifier of the *twin* (URN or IRI). Identical across versions of the same twin. |
 | `identity` | object | MUST | What the twin mirrors (§3.2). |
 | `specification` | object | MAY | Design-level description (§3.3). |
 | `models` | array | MAY | Model/parameter-set bindings (§3.4). |
 | `state` | object | MAY | Latest estimated state (§3.5). |
-| `state_history` | array | MAY | Prior state snapshots, oldest first. |
 | `data` | array | MAY | Links to datasets and feeds (§3.6). |
 | `provenance` | object | MUST | Creation metadata (§3.7). |
 | `extensions` | object | MAY | Namespaced vendor/tool-specific facts (§3.8). |
 | `version` | object | MUST | Version-chain record (§4). |
 
-Unknown top-level fields are invalid in v0.1 (forward compatibility is
-handled by `bte_version`); vendor- or tool-specific facts belong in
-`extensions` (§3.8).
-
-A document MUST declare a `bte_version` greater than or equal to the
-earliest specification version that defines every field it uses (e.g. a
-document using `extensions` or the §3.5 throughput fields MUST declare at
-least `0.1.1`).
+Unknown top-level fields are invalid. Vendor- or tool-specific facts belong in `extensions` (§3.8). A reader MUST refuse a document whose `bte_version` it does not know, because it cannot know how that document is hashed. Any change to the fields or rules of this specification gets a new version.
 
 ### 3.2 `identity`
 
 `label` (MUST); `manufacturer`, `model`, `serial_number`, `battinfo_iri`
 (IRI of a BattINFO cell/cell-instance record), `passport_id` (all MAY).
+
+`identity` says which battery is meant, and the top-level `id` which twin. Two twins describe the same battery when their `battinfo_iri` names the same record. If one of them has none, their `passport_id` decides, and after that `manufacturer` together with `serial_number`. `label` identifies nothing. One battery may have several twins, for example from two platforms, so an issuer MUST choose an `id` that no other twin has.
 
 ### 3.3 `specification`
 
@@ -94,15 +88,16 @@ document, e.g. a BPX JSON object). Optional `solver_hint` (non-binding) and
 Envelopes describe *which* models apply and *when they are valid* — never how
 to execute them.
 
-### 3.5 `state` / `state_history[]`
+### 3.5 `state`
 
 A snapshot: `as_of` (ISO 8601, MUST); `state_of_charge` (0–1),
 `state_of_health` (0–1.5), `cycle_count`, `internal_resistance_ohm`,
 `energy_throughput_kwh` (lifetime cumulative energy throughput, kWh, ≥ 0),
 `equivalent_full_cycles` (lifetime equivalent full cycles, ≥ 0, may be
 fractional), `method` (estimation method), `source_data` (URI of the dataset
-the estimate derives from) — all MAY. When a new snapshot replaces `state`,
-the old one SHOULD be appended to `state_history`.
+the estimate derives from) — all MAY.
+
+A document carries only the latest state. Earlier states are in the earlier versions of the twin, so an issuer SHOULD keep every version it has issued.
 
 ### 3.6 `data[]`
 
@@ -133,8 +128,7 @@ extensions. Non-ASCII characters are permitted in the name but discouraged.
 Example: `"lab:fixture_id": "bench-07"`.
 
 Values are arbitrary JSON, but extension values MUST NOT be JSON null
-(absence is expressed by omitting the key). An empty `extensions` object
-MUST be omitted from the canonical form.
+(absence is expressed by omitting the key).
 
 Extensions participate in canonical serialization and content hashing (§4)
 exactly like every other field — there is no special-casing. Consumers MUST
@@ -151,20 +145,31 @@ document with:
 4. `version.changed` listing the updated top-level sections;
 5. a new `version.timestamp`.
 
-The content hash is `"sha256:" + hex(sha256(canonical_json))`, where
-`canonical_json` is the document serialized with sorted keys, separators
-`(",", ":")`, UTF-8, and all null-valued fields omitted.
+### 4.1 Normal form
 
-In the canonical form, all datetime values (`state.as_of`,
-`provenance.created`, `version.timestamp`, and their `state_history`
-counterparts) MUST be RFC 3339 UTC with a `Z` suffix: timestamps carrying a
-non-UTC offset are converted to UTC, timestamps without an offset are
-interpreted as UTC, and fractional seconds are omitted when zero and
-otherwise carry no trailing zeros — `12:00:00Z`, `12:00:00.5Z`,
-`12:00:00.123456Z`.
+A document MUST be stored and exchanged in one normal form, so that the content hash follows from the file alone:
+
+- Every time (`state.as_of`, `provenance.created`, `version.timestamp`) is RFC 3339 in UTC with a `Z` suffix. Fractional seconds have at most six digits, no trailing zeros, and are left out when zero. `12:00:00Z`, `12:00:00.5Z` and `12:00:00.123456Z` are in normal form.
+- A field without a value is left out. No field defined here is null, and `models`, `data`, `version.changed` and `extensions` are left out when empty. Embedded documents (`models[].inline`) and the inside of extension values are kept as they are, nulls and empty lists included.
+- Numbers are written as JSON numbers, not as text. An integer that RFC 8785 would write with other digits, such as `9007199254740993`, is not allowed anywhere in the document. Write such a value as text.
+- No object repeats a key, and no text holds a lone surrogate.
+
+Whitespace, the order of keys and the spelling of a number (`1` or `1.0`) are free, since the hash does not depend on them. A reader MUST refuse a document that is not in normal form and MUST NOT correct it silently.
+
+### 4.2 Content hash
+
+Remove the top-level members `@context`, `@id` and `@type` if they are present, write the rest as [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785) (JSON Canonicalization Scheme) prescribes, and take the SHA-256 of those UTF-8 bytes. The content hash is `"sha256:"` followed by the digest in lower-case hexadecimal.
+
+The rule belongs to the format that the hashed document declares. `version.previous` of a 0.2 document that follows a 0.1.1 document is therefore the 0.1 hash of that predecessor (Appendix A). Where a hash is given without its document, name the format beside it.
+
+[`conformance/hash-vectors.json`](https://github.com/DigiBatt/battwin/blob/main/conformance/hash-vectors.json) lists documents with their hashes, documents that must be refused, and a chain from 0.1.1 to 0.2. A published vector does not change.
+
+### 4.3 New versions
 
 When issuing a new version, each updated top-level section REPLACES the
 previous section wholesale — there is no merging.
+
+A twin of format 0.1 may continue in 0.2. It does not return to an earlier format.
 
 This yields a
 verifiable hash chain: any consumer can check that a claimed successor really
@@ -173,26 +178,19 @@ production twin platforms; BTE standardizes the *shape*, not the platform.)
 
 ## 5. Validation and conformance
 
-A document conforms to BTE v0.1 if it validates against the JSON Schema
-published with this spec (`battwin/schemas/twin-envelope.schema.json`) **and**
-satisfies the semantic rules above (one-of `source`/`inline`; ordered
-windows; version-chain rules when a predecessor is available).
+A document conforms to BTE 0.2 if it validates against the JSON Schema of this version (`battwin/schemas/twin-envelope-0.2.schema.json`) **and** satisfies the semantic rules above (one-of `source`/`inline`; ordered windows; the normal form of §4.1; version-chain rules when a predecessor is available). Each format has its own schema with its own identifier, `https://w3id.org/battinfo/twin/schema/0.2` for this one, and a published schema does not change. The address does not resolve yet.
 
 The reference SDK (`pip install battwin`) implements both layers:
 `battwin validate <file>`.
 
-The JSON Schema's `format: date-time` asserts only that a value is a
-well-formed RFC 3339 date-time; the **canonical** UTC-`Z` datetime form of §4
-is authoritative in the reference model layer (which normalizes datetimes when
-serializing) and is additionally asserted, for RDF renderings, by the optional
-SHACL layer.
+The JSON Schema asserts the normal form of times with a pattern, and refuses empty lists and null fields. It cannot see repeated keys, large integers or lone surrogates, which a parser has to check.
 
 ## 6. JSON-LD rendering
 
 Adding `"@context"` (the context published with this spec), `"@id"` (= `id`)
 and `"@type": "TwinEnvelope"` to a conforming document yields JSON-LD, mapping
 identity fields to schema.org and domain terms to the `bte:` prefix, with
-BattINFO IRIs as first-class references.
+BattINFO IRIs as first-class references. `@id` MUST equal `id`. These members are not part of the content hash, so a reader should take the terms from the published context rather than from an unknown one.
 
 BTE deliberately introduces **no new namespace**: BattINFO
 (`https://w3id.org/battinfo`, a registered w3id namespace) is the authority
@@ -209,11 +207,11 @@ for battery-related IRIs, and BTE terms live under it:
 
 Until the `/twin` redirect rules are added to the battinfo w3id registration,
 treat term IRIs as provisional. Deeper EMMO alignment (quantities, units) is
-planned for v0.2 in coordination with BattINFO.
+planned for a later version in coordination with BattINFO.
 
 ## 7. Non-goals
 
-BTE v0.1 intentionally does **not** specify:
+BTE intentionally does **not** specify:
 
 - executing simulations (that is the job of PyBaMM, BattMo, and platforms);
 - hosting, APIs, or synchronization protocols for live twins;
@@ -234,6 +232,15 @@ block.
 Developed in continuity with the DigiBatt project, funded by the European
 Union under grant agreement 101103997.
 
+## Appendix A. Documents of format 0.1
+
+Documents that declare `0.1.x` stay valid and keep their hashes. Their schema is `battwin/schemas/twin-envelope.schema.json`. They differ from 0.2 as follows:
+
+- `state_history` MAY hold prior state snapshots, oldest first. When a new snapshot replaces `state`, the old one SHOULD be appended.
+- A document MUST declare a `bte_version` at least as new as the earliest version that defines every field it uses. `extensions`, `energy_throughput_kwh` and `equivalent_full_cycles` need `0.1.1`.
+- A stored document need not be in canonical form. For hashing, times are converted to the form of §4.1 (a time without an offset is taken as UTC), null fields and an empty `extensions` are left out, and `models`, `state_history`, `data` and `version.changed` are written as `[]` when empty or absent. Fields defined as decimal numbers are written with a decimal point (`5.0`).
+- The canonical text has keys sorted by Unicode code point, the separators `","` and `":"`, every character outside ASCII as `\uXXXX`, and numbers as Python's `repr` writes them (`1.0`, `1e-05`). Numbers inside embedded documents and extensions keep the type they were written with, so `1` and `1.0` differ there.
+
 ## Revision history
 
 - **0.1.0** — initial draft.
@@ -243,3 +250,4 @@ Union under grant agreement 101103997.
   version-declaration rule (§3.1); the canonical datetime form and
   wholesale-replacement update semantics (§4). Documents declaring
   `bte_version: "0.1.0"` remain valid so long as they use no 0.1.1 fields.
+- **0.2** — the content hash follows RFC 8785 over the stored document, which has to be in normal form (§4). `state_history` is removed, because it made every version carry all earlier states. Empty lists are left out. `bte_version` has no patch number. §3.2 says what identifies a battery and what identifies a twin. Documents of format 0.1 are covered by Appendix A.

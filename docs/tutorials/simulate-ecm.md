@@ -159,7 +159,7 @@ Molicel INR2170-P45B (id: urn:bte:molicel-inr2170-p45b:2026-08-10)
   data links: 1
 ```
 
-Note `state_history` in the changed sections: the fresh-cell snapshot from the previous tutorial was not overwritten, it moved into history. The twin now carries its full trajectory.
+`state_history` is in the changed sections because this twin has format 0.1.1, which copies the replaced snapshot there. In format 0.2 only `data` and `state` change, and the fresh-cell snapshot stays in the previous version.
 
 ## 7. What you just demonstrated
 

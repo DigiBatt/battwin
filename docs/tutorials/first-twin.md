@@ -26,6 +26,8 @@ $ battwin init --from-battinfo https://w3id.org/battinfo/spec/ycek-4qa3-d4v3-rm6
 wrote p45b.twin.json
 ```
 
+The output in these tutorials was made with battwin 0.4, which wrote format 0.1.1. Newer versions write format 0.2. It leaves out `state_history` and empty lists, and gives other hashes.
+
 Here is the entire file that produced. The `id` consists of the label and the date. battwin 0.6 and newer add a random part, so that two cells of one type never share an `id`, and yours will end in 16 more characters. This document *is* the twin, as far as exchange is concerned:
 
 ```json

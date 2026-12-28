@@ -2,7 +2,7 @@
 
 Three layers, matching the spec:
 
-1. **JSON Schema** (``battwin/schemas/twin-envelope.schema.json``) — the public,
+1. **JSON Schema** (``battwin/schemas/``, one for each format version) — the public,
    language-neutral contract. Anyone can validate an envelope without Python.
 2. **Model rules** (pydantic, :mod:`battwin.envelope`) — the reference
    implementation's stricter semantic checks (e.g. a model binding must have
@@ -32,9 +32,13 @@ import jsonschema
 from pydantic import ValidationError
 
 from ._sources import read_json
-from .envelope import _JSONLD_KEYS
+from .envelope import _JSONLD_KEYS, BTE_VERSION
 
-SCHEMA_RESOURCE = "twin-envelope.schema.json"
+#: The JSON Schema of each format. A published schema does not change.
+SCHEMA_RESOURCES = {
+    "0.1": "twin-envelope.schema.json",
+    "0.2": "twin-envelope-0.2.schema.json",
+}
 CONTEXT_RESOURCE = "twin-envelope.context.jsonld"
 SHAPES_RESOURCE = "twin-envelope.shapes.ttl"
 
@@ -118,10 +122,13 @@ def _build_format_checker() -> jsonschema.FormatChecker:
 _FORMAT_CHECKER = _build_format_checker()
 
 
-@lru_cache(maxsize=1)
-def load_schema() -> dict[str, Any]:
-    """Return the packaged BTE JSON Schema."""
-    text = (resources.files("battwin") / "schemas" / SCHEMA_RESOURCE).read_text("utf-8")
+@lru_cache
+def load_schema(version: str = BTE_VERSION) -> dict[str, Any]:
+    """Return the JSON Schema of format ``version``, such as ``"0.2"`` or ``"0.1.1"``."""
+    name = SCHEMA_RESOURCES.get("0.1" if version.startswith("0.1.") else version)
+    if name is None:
+        raise ValueError(f"there is no schema for BTE {version!r}, only {list(SCHEMA_RESOURCES)}")
+    text = (resources.files("battwin") / "schemas" / name).read_text("utf-8")
     return json.loads(text)
 
 
@@ -228,12 +235,14 @@ def validate_dict(doc: dict[str, Any], *, shacl: bool = False) -> list[str]:
     JSON-LD rendering (requires the ``battwin[shacl]`` extra).
     """
     plain = {k: v for k, v in doc.items() if k not in _JSONLD_KEYS}
-    if "id" not in plain and "@id" in doc:
+    declared = str(plain.get("bte_version"))
+    if declared.startswith("0.1.") and "id" not in plain and "@id" in doc:
         plain["id"] = doc["@id"]
 
     problems: list[str] = []
 
-    validator = jsonschema.Draft202012Validator(load_schema(), format_checker=_FORMAT_CHECKER)
+    schema = load_schema(declared if declared.startswith("0.1.") else BTE_VERSION)
+    validator = jsonschema.Draft202012Validator(schema, format_checker=_FORMAT_CHECKER)
     for error in sorted(validator.iter_errors(plain), key=lambda e: list(e.absolute_path)):
         where = "/".join(str(p) for p in error.absolute_path) or "<root>"
         problems.append(f"schema: {where}: {error.message}")

@@ -27,8 +27,8 @@ def _example_doc() -> dict:
     return json.loads(EXAMPLE.read_text(encoding="utf-8"))
 
 
-def test_bte_version_is_0_1_1() -> None:
-    assert BTE_VERSION == "0.1.1"
+def test_bte_version_is_0_2() -> None:
+    assert BTE_VERSION == "0.2"
 
 
 def test_valid_namespaced_extension_keys_accepted() -> None:

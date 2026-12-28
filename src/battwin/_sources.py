@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 import math
 import os
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+
+from ._jcs import es_number
 
 #: A JSON file of more than this is refused. A twin or parameter set is far smaller.
 _MAX_JSON_BYTES = 200 * 1024 * 1024
@@ -32,10 +35,42 @@ def json_problem(value: Any) -> str | None:
     return None
 
 
+def integer_problem(value: Any) -> str | None:
+    """Where ``value`` holds an integer that RFC 8785 would write with other digits.
+
+    JSON numbers are doubles there, so 9007199254740993 would be hashed as ...992.
+    """
+    left: list[tuple[Any, str]] = [(value, "")]
+    while left:
+        item, where = left.pop()
+        if isinstance(item, int) and not isinstance(item, bool) and abs(item) > 2**53:
+            try:
+                exact = es_number(item) == str(item)
+            except ValueError:
+                exact = False
+            if not exact:
+                return f"{where or 'the value'} is an integer too large for a JSON number; write it as text"
+        elif isinstance(item, (Mapping, list, tuple)):
+            pairs = item.items() if isinstance(item, Mapping) else enumerate(item)
+            left += [(part, f"{where}/{key}" if where else str(key)) for key, part in pairs]
+    return None
+
+
+def _members(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    members = dict(pairs)
+    if len(members) < len(pairs):
+        twice, _ = Counter(key for key, _ in pairs).most_common(1)[0]
+        raise ValueError(f"an object repeats the key {twice!r}")
+    return members
+
+
 def parse_json(text: str | bytes) -> Any:
-    """``json.loads`` that refuses NaN, infinity and very deep nesting with a ``ValueError``."""
+    """``json.loads`` that refuses repeated keys, NaN, infinity and very deep nesting.
+
+    Each raises a ``ValueError``. Parsers disagree on which value of a repeated key counts.
+    """
     try:
-        document = json.loads(text)
+        document = json.loads(text, object_pairs_hook=_members)
     except RecursionError:
         raise ValueError(f"it is nested more than {_MAX_DEPTH} levels deep") from None
     problem = json_problem(document)

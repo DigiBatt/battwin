@@ -800,7 +800,7 @@ def write_records(
         f"Simulated with {result.software}, model {result.model}.",
         f"Initial state of charge {result.initial_soc:g}, ambient {result.ambient_celsius:g} degC.",
         f"Twin {started_from.id}, version {started_from.version.number}, "
-        f"{started_from.content_hash()}.",
+        f"{started_from.content_hash()} (hash rule of BTE {started_from.bte_version}).",
         *result.warnings,
     ]
     test = battinfo.save_test(

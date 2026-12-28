@@ -104,7 +104,7 @@ stdout, so non-Python consumers can pull them without touching the SDK.
 
 ```jsonc
 {
-  "bte_version": "0.1.1",
+  "bte_version": "0.2",
   "id": "urn:bte:energizer-cr2032:demo-001",
   "identity":      { "label": "...", "serial_number": "...", "battinfo_iri": "...", "passport_id": "..." },
   "specification": { "battinfo_record": "https://w3id.org/battinfo/cell-spec/...", "chemistry": "Li/MnO2" },
