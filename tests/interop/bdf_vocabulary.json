@@ -1,0 +1,585 @@
+{
+  "ontology_version": "1.3.0",
+  "quantities": {
+    "absolute_impedance_ohm": {
+      "label": "Absolute Impedance / ohm",
+      "unit": "ohm",
+      "synonyms": [
+        "absolute-impedance",
+        "absolute-impedance-ohm"
+      ]
+    },
+    "ac_internal_resistance_ohm": {
+      "label": "AC Internal Resistance / ohm",
+      "unit": "ohm",
+      "synonyms": [
+        "ac-internal-resistance",
+        "ac-internal-resistance-ohm",
+        "ac-resistance-ohm",
+        "acr"
+      ]
+    },
+    "ambient_pressure_pa": {
+      "label": "Ambient Pressure / Pa",
+      "unit": "Pa",
+      "synonyms": [
+        "ambient-pressure",
+        "ambient-pressure-pa",
+        "ambient-pressure-pascal"
+      ]
+    },
+    "ambient_temperature_celsius": {
+      "label": "Ambient Temperature / degC",
+      "unit": "degC",
+      "synonyms": [
+        "ambient-temperature",
+        "ambient-temperature-celsius",
+        "ambient-temperature-degc"
+      ]
+    },
+    "applied_pressure_pa": {
+      "label": "Applied Pressure / Pa",
+      "unit": "Pa",
+      "synonyms": [
+        "applied-pressure",
+        "applied-pressure-pa",
+        "applied-pressure-pascal"
+      ]
+    },
+    "charging_capacity_ah": {
+      "label": "Charging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "charging-capacity",
+        "charging-capacity-ah",
+        "charging-capacity-ampere-hour"
+      ]
+    },
+    "charging_energy_wh": {
+      "label": "Charging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "charging-energy",
+        "charging-energy-watt-hour",
+        "charging-energy-wh"
+      ]
+    },
+    "cumulative_capacity_ah": {
+      "label": "Cumulative Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "cumulative-capacity",
+        "cumulative-capacity-ah",
+        "cumulative-capacity-ampere-hour"
+      ]
+    },
+    "cumulative_energy_wh": {
+      "label": "Cumulative Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "cumulative-energy",
+        "cumulative-energy-watt-hour",
+        "cumulative-energy-wh"
+      ]
+    },
+    "current_ampere": {
+      "label": "Current / A",
+      "unit": "A",
+      "synonyms": [
+        "current",
+        "current-a",
+        "current-ampere"
+      ]
+    },
+    "cycle_charging_capacity_ah": {
+      "label": "Cycle Charging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "cycle-charge-capacity-ah",
+        "cycle-charging-capacity",
+        "cycle-charging-capacity-ah",
+        "cycle-charging-capacity-ampere-hour"
+      ]
+    },
+    "cycle_charging_energy_wh": {
+      "label": "Cycle Charging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "cycle-charge-energy-wh",
+        "cycle-charging-energy",
+        "cycle-charging-energy-watt-hour",
+        "cycle-charging-energy-wh"
+      ]
+    },
+    "cycle_count": {
+      "label": "Cycle Count / 1",
+      "unit": "1",
+      "synonyms": [
+        "cycle-count",
+        "cycle-count-1",
+        "cycle-dimensionless"
+      ]
+    },
+    "cycle_cumulative_capacity_ah": {
+      "label": "Cycle Cumulative Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "cycle-cumulative-capacity",
+        "cycle-cumulative-capacity-ah",
+        "cycle-cumulative-capacity-ampere-hour"
+      ]
+    },
+    "cycle_cumulative_energy_wh": {
+      "label": "Cycle Cumulative Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "cycle-cumulative-energy",
+        "cycle-cumulative-energy-watt-hour",
+        "cycle-cumulative-energy-wh"
+      ]
+    },
+    "cycle_discharging_capacity_ah": {
+      "label": "Cycle Discharging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "cycle-discharge-capacity-ah",
+        "cycle-discharging-capacity",
+        "cycle-discharging-capacity-ah",
+        "cycle-discharging-capacity-ampere-hour"
+      ]
+    },
+    "cycle_discharging_energy_wh": {
+      "label": "Cycle Discharging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "cycle-discharge-energy-wh",
+        "cycle-discharging-energy",
+        "cycle-discharging-energy-watt-hour",
+        "cycle-discharging-energy-wh"
+      ]
+    },
+    "cycle_net_capacity_ah": {
+      "label": "Cycle Net Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "cycle-net-capacity",
+        "cycle-net-capacity-ah",
+        "cycle-net-capacity-ampere-hour"
+      ]
+    },
+    "cycle_net_energy_wh": {
+      "label": "Cycle Net Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "cycle-net-energy",
+        "cycle-net-energy-watt-hour",
+        "cycle-net-energy-wh"
+      ]
+    },
+    "dc_internal_resistance_ohm": {
+      "label": "DC Internal Resistance / ohm",
+      "unit": "ohm",
+      "synonyms": [
+        "dc-internal-resistance",
+        "dc-internal-resistance-ohm",
+        "dc-resistance-ohm",
+        "dcir"
+      ]
+    },
+    "discharging_capacity_ah": {
+      "label": "Discharging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "discharging-capacity",
+        "discharging-capacity-ah",
+        "discharging-capacity-ampere-hour"
+      ]
+    },
+    "discharging_energy_wh": {
+      "label": "Discharging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "discharging-energy",
+        "discharging-energy-watt-hour",
+        "discharging-energy-wh"
+      ]
+    },
+    "frequency_hertz": {
+      "label": "Frequency / Hz",
+      "unit": "Hz",
+      "synonyms": [
+        "frequency",
+        "frequency-hertz"
+      ]
+    },
+    "imaginary_impedance_ohm": {
+      "label": "Imaginary Impedance / ohm",
+      "unit": "ohm",
+      "synonyms": [
+        "imaginary-impedance",
+        "imaginary-impedance-ohm"
+      ]
+    },
+    "internal_resistance_ohm": {
+      "label": "Internal Resistance / ohm",
+      "unit": "ohm",
+      "synonyms": [
+        "internal-resistance",
+        "internal-resistance-ohm"
+      ]
+    },
+    "net_capacity_ah": {
+      "label": "Net Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "net-capacity",
+        "net-capacity-ah",
+        "net-capacity-ampere-hour"
+      ]
+    },
+    "net_energy_wh": {
+      "label": "Net Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "net-energy",
+        "net-energy-watt-hour",
+        "net-energy-wh"
+      ]
+    },
+    "phase_degree": {
+      "label": "Phase / deg",
+      "unit": "deg",
+      "synonyms": [
+        "phase",
+        "phase-degree"
+      ]
+    },
+    "power_watt": {
+      "label": "Power / W",
+      "unit": "W",
+      "synonyms": [
+        "power",
+        "power-w",
+        "power-watt"
+      ]
+    },
+    "real_impedance_ohm": {
+      "label": "Real Impedance / ohm",
+      "unit": "ohm",
+      "synonyms": [
+        "real-impedance",
+        "real-impedance-ohm"
+      ]
+    },
+    "record_index": {
+      "label": "Record Index / 1",
+      "unit": "1",
+      "synonyms": [
+        "record-index"
+      ]
+    },
+    "schedule_charging_capacity_ah": {
+      "label": "Schedule Charging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "schedule-charging-capacity",
+        "schedule-charging-capacity-ah",
+        "schedule-charging-capacity-ampere-hour"
+      ]
+    },
+    "schedule_charging_energy_wh": {
+      "label": "Schedule Charging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "schedule-charging-energy",
+        "schedule-charging-energy-watt-hour",
+        "schedule-charging-energy-wh"
+      ]
+    },
+    "schedule_discharging_capacity_ah": {
+      "label": "Schedule Discharging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "schedule-discharging-capacity",
+        "schedule-discharging-capacity-ah",
+        "schedule-discharging-capacity-ampere-hour"
+      ]
+    },
+    "schedule_discharging_energy_wh": {
+      "label": "Schedule Discharging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "schedule-discharging-energy",
+        "schedule-discharging-energy-watt-hour",
+        "schedule-discharging-energy-wh"
+      ]
+    },
+    "step_capacity_ah": {
+      "label": "Step Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "step-capacity",
+        "step-capacity-ah",
+        "step-capacity-ampere-hour"
+      ],
+      "replaced_by": "step_cumulative_capacity_ah"
+    },
+    "step_charging_capacity_ah": {
+      "label": "Step Charging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "step-charge-capacity-ah",
+        "step-charging-capacity",
+        "step-charging-capacity-ah",
+        "step-charging-capacity-ampere-hour"
+      ]
+    },
+    "step_charging_energy_wh": {
+      "label": "Step Charging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "step-charge-energy-wh",
+        "step-charging-energy",
+        "step-charging-energy-watt-hour",
+        "step-charging-energy-wh"
+      ]
+    },
+    "step_count": {
+      "label": "Step Count / 1",
+      "unit": "1",
+      "synonyms": [
+        "step-count",
+        "step-count-1",
+        "step-dimensionless"
+      ]
+    },
+    "step_cumulative_capacity_ah": {
+      "label": "Step Cumulative Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "step-capacity-ah",
+        "step-cumulative-capacity",
+        "step-cumulative-capacity-ah",
+        "step-cumulative-capacity-ampere-hour"
+      ]
+    },
+    "step_cumulative_energy_wh": {
+      "label": "Step Cumulative Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "step-cumulative-energy",
+        "step-cumulative-energy-watt-hour",
+        "step-cumulative-energy-wh",
+        "step-energy-wh"
+      ]
+    },
+    "step_discharging_capacity_ah": {
+      "label": "Step Discharging Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "step-discharge-capacity-ah",
+        "step-discharging-capacity",
+        "step-discharging-capacity-ah",
+        "step-discharging-capacity-ampere-hour"
+      ]
+    },
+    "step_discharging_energy_wh": {
+      "label": "Step Discharging Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "step-discharge-energy-wh",
+        "step-discharging-energy",
+        "step-discharging-energy-watt-hour",
+        "step-discharging-energy-wh"
+      ]
+    },
+    "step_energy_wh": {
+      "label": "Step Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "step-energy",
+        "step-energy-watt-hour",
+        "step-energy-wh"
+      ],
+      "replaced_by": "step_cumulative_energy_wh"
+    },
+    "step_id": {
+      "label": "Step ID",
+      "unit": null,
+      "synonyms": [
+        "step-id"
+      ]
+    },
+    "step_index": {
+      "label": "Step Index / 1",
+      "unit": "1",
+      "synonyms": [
+        "step-index",
+        "step-index-1"
+      ],
+      "replaced_by": "step_record_index"
+    },
+    "step_net_capacity_ah": {
+      "label": "Step Net Capacity / Ah",
+      "unit": "Ah",
+      "synonyms": [
+        "step-net-capacity",
+        "step-net-capacity-ah",
+        "step-net-capacity-ampere-hour"
+      ]
+    },
+    "step_net_energy_wh": {
+      "label": "Step Net Energy / Wh",
+      "unit": "Wh",
+      "synonyms": [
+        "step-net-energy",
+        "step-net-energy-watt-hour",
+        "step-net-energy-wh"
+      ]
+    },
+    "step_record_index": {
+      "label": "Step Record Index / 1",
+      "unit": "1",
+      "synonyms": [
+        "step-index",
+        "step-record-index",
+        "step-record-index-1"
+      ]
+    },
+    "step_time_second": {
+      "label": "Step Time / s",
+      "unit": "s",
+      "synonyms": [
+        "step-time",
+        "step-time-second"
+      ]
+    },
+    "step_type": {
+      "label": "Step Type",
+      "unit": null,
+      "synonyms": [
+        "step-type"
+      ]
+    },
+    "surface_pressure_pa": {
+      "label": "Surface Pressure / Pa",
+      "unit": "Pa",
+      "synonyms": [
+        "surface-pressure",
+        "surface-pressure-pa",
+        "surface-pressure-pascal"
+      ]
+    },
+    "surface_temperature_celsius": {
+      "label": "Surface Temperature / degC",
+      "unit": "degC",
+      "synonyms": [
+        "surface-temperature",
+        "surface-temperature-celsius",
+        "surface-temperature-degc"
+      ]
+    },
+    "temperature_t1_celsius": {
+      "label": "Temperature T1 / degC",
+      "unit": "degC",
+      "synonyms": [
+        "surface-temperature-t1",
+        "surface-temperature-t1-celsius",
+        "temperature-t1",
+        "temperature-t1-celsius",
+        "temperature-t1-degc"
+      ]
+    },
+    "temperature_t2_celsius": {
+      "label": "Temperature T2 / degC",
+      "unit": "degC",
+      "synonyms": [
+        "surface-temperature-t2",
+        "surface-temperature-t2-celsius",
+        "temperature-t2",
+        "temperature-t2-celsius",
+        "temperature-t2-degc"
+      ]
+    },
+    "temperature_t3_celsius": {
+      "label": "Temperature T3 / degC",
+      "unit": "degC",
+      "synonyms": [
+        "surface-temperature-t3",
+        "surface-temperature-t3-celsius",
+        "temperature-t3",
+        "temperature-t3-celsius",
+        "temperature-t3-degc"
+      ]
+    },
+    "temperature_t4_celsius": {
+      "label": "Temperature T4 / degC",
+      "unit": "degC",
+      "synonyms": [
+        "surface-temperature-t4",
+        "surface-temperature-t4-celsius",
+        "temperature-t4",
+        "temperature-t4-celsius",
+        "temperature-t4-degc"
+      ]
+    },
+    "temperature_t5_celsius": {
+      "label": "Temperature T5 / degC",
+      "unit": "degC",
+      "synonyms": [
+        "surface-temperature-t5",
+        "surface-temperature-t5-celsius",
+        "temperature-t5",
+        "temperature-t5-celsius",
+        "temperature-t5-degc"
+      ]
+    },
+    "test_time_millisecond": {
+      "label": "Test Time / ms",
+      "unit": "ms",
+      "synonyms": [
+        "test-time",
+        "test-time-millisecond",
+        "test-time-ms"
+      ],
+      "replaced_by": "test_time_second"
+    },
+    "test_time_second": {
+      "label": "Test Time / s",
+      "unit": "s",
+      "synonyms": [
+        "test-time",
+        "test-time-s",
+        "test-time-second"
+      ]
+    },
+    "unix_time_millisecond": {
+      "label": "Unix Time / ms",
+      "unit": "ms",
+      "synonyms": [
+        "unix-time",
+        "unix-time-millisecond",
+        "unix-time-ms"
+      ],
+      "replaced_by": "unix_time_second"
+    },
+    "unix_time_second": {
+      "label": "Unix Time / s",
+      "unit": "s",
+      "synonyms": [
+        "unix-time",
+        "unix-time-s",
+        "unix-time-second"
+      ]
+    },
+    "voltage_volt": {
+      "label": "Voltage / V",
+      "unit": "V",
+      "synonyms": [
+        "voltage",
+        "voltage-v",
+        "voltage-volt"
+      ]
+    }
+  }
+}
