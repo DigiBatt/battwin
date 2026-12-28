@@ -10,12 +10,16 @@
 @prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix skos:    <http://www.w3.org/2004/02/skos/core#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix foaf:    <http://xmlns.com/foaf/0.1/> .
 
 <https://w3id.org/battinfo/def/0000> a owl:Ontology ;
     owl:versionIRI <https://w3id.org/battinfo/def/0000/0.2.0> ;
     owl:versionInfo "0.2.0" ;
     dcterms:title "Battery twin vocabulary"@en ;
     dcterms:description "Terms for the documents of the Battery Twin Envelope format, which describe a battery twin and link it to its records, models and data. Quantities are those of EMMO, which the terms name."@en ;
+    dcterms:publisher [ a foaf:Organization ;
+        foaf:name "SINTEF" ;
+        foaf:homepage <https://www.sintef.no/> ] ;
     rdfs:seeAlso <https://github.com/DigiBatt/battwin> ;
     dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> .
 

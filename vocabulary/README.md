@@ -25,7 +25,7 @@ A release has the number of the format it belongs to, so release 0.2.0 belongs t
 
 ## Open
 
-- The prefix and its holder.
+- The number of the prefix, which SINTEF will hold.
 - EMMO has no quantity for equivalent full cycles.
 - The format does not say which state of health, internal resistance, energy throughput, full cycle or temperature it means. The scope notes say so for all but the temperature.
 - A relative path in `source`, `uri` or `source_data` becomes an address that depends on where the document was read. Only absolute addresses are safe in the graph.

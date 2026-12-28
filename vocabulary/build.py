@@ -231,7 +231,7 @@ def vocabulary(ontology: str) -> str:
         "#",
         f"# The prefix {PLACEHOLDER} stands for a number that has not been allocated."
         if ontology.endswith(PLACEHOLDER)
-        else "# The publisher is still to be stated.",
+        else f"# Publisher: SINTEF, prefix {ontology.rsplit('/', 1)[1]}.",
         "# The labels of the EMMO terms are comments here, not statements about those terms.",
         "",
         f"@prefix bte:     <{ontology}/> .",
@@ -240,6 +240,7 @@ def vocabulary(ontology: str) -> str:
         "@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .",
         "@prefix skos:    <http://www.w3.org/2004/02/skos/core#> .",
         "@prefix dcterms: <http://purl.org/dc/terms/> .",
+        "@prefix foaf:    <http://xmlns.com/foaf/0.1/> .",
         "",
         f"<{ontology}> a owl:Ontology ;",
         f"    owl:versionIRI <{ontology}/{RELEASE}> ;",
@@ -248,6 +249,9 @@ def vocabulary(ontology: str) -> str:
         '    dcterms:description "Terms for the documents of the Battery Twin Envelope format, '
         "which describe a battery twin and link it to its records, models and data. Quantities "
         'are those of EMMO, which the terms name."@en ;',
+        "    dcterms:publisher [ a foaf:Organization ;",
+        '        foaf:name "SINTEF" ;',
+        "        foaf:homepage <https://www.sintef.no/> ] ;",
         "    rdfs:seeAlso <https://github.com/DigiBatt/battwin> ;",
         "    dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> .",
         "",
