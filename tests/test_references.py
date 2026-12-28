@@ -1,5 +1,6 @@
 """What a document or a record from someone else may make battwin read or contact."""
 
+import hashlib
 import json
 import os
 import socket
@@ -132,7 +133,11 @@ def test_a_model_file_beside_the_twin_is_read(tmp_path):
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "m.json").write_bytes(ECM.read_bytes())
     for source in ("sub/m.json", "sub/../sub/m.json", str(tmp_path / "sub" / "m.json")):
-        assert _payload(_binding(source), tmp_path, ()) == json.loads(ECM.read_text("utf-8"))
+        assert _payload(_binding(source), tmp_path, ()) == (
+            json.loads(ECM.read_text("utf-8")),
+            hashlib.sha256(ECM.read_bytes()).hexdigest(),
+            None,
+        )
 
 
 @pytest.mark.parametrize("source", ["../m.json", "a/../../m.json", "{outside}", "//host/share/m"])
@@ -157,14 +162,17 @@ def test_a_link_out_of_the_folder_is_refused(tmp_path):
 def test_a_model_on_the_web_needs_its_host_named(monkeypatch, tmp_path):
     asked: list[str] = []
     document = json.loads(ECM.read_text("utf-8"))
-    monkeypatch.setattr("battwin.genome.load_parameters", lambda iri: asked.append(iri) or document)
+    monkeypatch.setattr(
+        "battwin.genome._load_parameter_set",
+        lambda iri: asked.append(iri) or (document, "0" * 64, None),
+    )
     binding = _binding("https://Example.org/m")
     for hosts in ((), ["example.com"], "xexample.org"):
         with pytest.raises(ValueError, match=r"allow_hosts=\['example.org'\]"):
             _payload(binding, tmp_path, hosts)
     assert asked == []
-    assert _payload(binding, tmp_path, ["example.org"]) == document
-    assert _payload(binding, tmp_path, "example.org") == document
+    assert _payload(binding, tmp_path, ["example.org"])[0] == document
+    assert _payload(binding, tmp_path, "example.org")[0] == document
 
 
 # -- JSON-LD ----------------------------------------------------------------------

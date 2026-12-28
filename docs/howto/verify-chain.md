@@ -36,7 +36,7 @@ For a longer history, walk the files pairwise; each document's `version.previous
 
 ## Without battwin
 
-The hash is deliberately reproducible in any language: `"sha256:" + hex(sha256(canonical_json))`, where `canonical_json` serializes the document with sorted keys, `(",", ":")` separators, UTF-8, and null-valued fields omitted. The exact canonical form, including datetime normalization, is defined in [SPEC §4](../reference/specification.md#4-versioning-and-immutability).
+For a document of format 0.2, remove `@context`, `@id` and `@type`, write the rest with any RFC 8785 (JSON Canonicalization Scheme) library and take the SHA-256 of the UTF-8 bytes. [`conformance/check.mjs`](https://github.com/DigiBatt/battwin/blob/main/conformance/check.mjs) does this in 40 lines of JavaScript, and [`conformance/hash-vectors.json`](https://github.com/DigiBatt/battwin/blob/main/conformance/hash-vectors.json) has documents to test your own code with. The rules are in [SPEC §4](../reference/specification.md#4-versioning-and-immutability). Documents of format 0.1 follow the rule in the appendix of the specification.
 
 ## Related
 

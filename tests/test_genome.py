@@ -461,6 +461,17 @@ def test_a_file_too_large_to_load_is_left_to_fetch_dataset(monkeypatch, tmp_path
     assert fetch_dataset(MEASURED, tmp_path, fetch=lambda iri: record).read_bytes() == CSV
 
 
+def test_the_hash_a_parameter_record_states_is_kept_beside_that_of_the_file():
+    stated = "ab" * 32
+    record = _fetch(PARAMETERS)
+    record["battinfo_records"] = {"parameter_set": {"parameter_set": {"parameters_sha256": stated}}}
+    document, file_sha256, parameters_sha256 = genome_module._load_parameter_set(
+        PARAMETERS, lambda iri: record, _download
+    )
+    assert (document, parameters_sha256) == (BPX, stated)
+    assert file_sha256 == hashlib.sha256(_download(f"{FILES}/new.json")).hexdigest()
+
+
 def test_load_parameters_prefers_the_runnable_copy_and_drops_file_metadata():
     assert load_parameters(PARAMETERS, fetch=_fetch, download=_download) == BPX
 
@@ -697,6 +708,8 @@ def test_a_run_is_written_as_valid_records_and_linked(tmp_path):
         "software": "PyBaMM 0.0",
         "parameters": PARAMETERS,
         "parameters_hash": "0" * 64,
+        "parameters_sha256": None,
+        "parameters_file_sha256": None,
         "mesh": {"x_n": 20},
         "initial_soc": 1.0,
         "ambient_celsius": 25.0,
@@ -829,6 +842,7 @@ def test_a_whole_number_and_both_forms_of_an_iri_name_the_same_run(tmp_path):
         {"period_s": 10},
         {"mesh": {"x_n": 20.0}},
         {"parameters": "C:/somewhere/else/renamed.bpx.json"},
+        {"parameters_sha256": "1" * 64, "parameters_file_sha256": "2" * 64},
     ],
 )
 def test_what_does_not_change_a_run_does_not_change_its_identifiers(tmp_path, change):

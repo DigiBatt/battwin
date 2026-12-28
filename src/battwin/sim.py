@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
-from ._sources import file_inside, read_json
+from ._sources import file_inside, parse_json, read_limited
 
 if TYPE_CHECKING:
     from .envelope import ModelBinding, TwinEnvelope
@@ -363,6 +363,11 @@ class SimulationResult:
     model_type: str | None = None
     #: The twin the run started from.
     twin: TwinEnvelope | None = None
+    #: The hash of the parameters that the record of a published set states. The file that ran
+    #: may be a converted copy, so this need not follow from it.
+    parameters_sha256: str | None = None
+    #: SHA-256 of the file that ran; ``None`` when the parameters are inside the twin.
+    parameters_file_sha256: str | None = None
 
 
 def simulate(
@@ -407,7 +412,7 @@ def simulate(
     if not 0 <= initial_soc <= 1:
         raise ValueError(f"initial_soc is a fraction from 0 to 1, not {initial_soc!r}")
     binding = _binding(twin, model)
-    document = _payload(binding, Path(base_dir), allow_hosts)
+    document, file_sha256, stated_sha256 = _payload(binding, Path(base_dir), allow_hosts)
     warnings: list[str] = []
     stopped: str | None = None  # why the run ended before its profile did
 
@@ -570,6 +575,8 @@ def simulate(
         completed=stopped is None,
         mesh=points,
         parameters_hash=_parameters_hash(document),
+        parameters_sha256=stated_sha256,
+        parameters_file_sha256=file_sha256,
         twin=twin,
     )
 
@@ -589,15 +596,19 @@ def _binding(twin: TwinEnvelope, name: str | None) -> ModelBinding:
     return twin.models[0]
 
 
-def _payload(binding: ModelBinding, base_dir: Path, allow_hosts: Collection[str]) -> dict[str, Any]:
+def _payload(
+    binding: ModelBinding, base_dir: Path, allow_hosts: Collection[str]
+) -> tuple[dict[str, Any], str | None, str | None]:
+    """The parameters a model binds, the SHA-256 of their file and the one their record states."""
     if binding.kind not in ("bpx", "custom"):
         raise ValueError(f"cannot run a {binding.kind!r} binding, only BPX and ECM parameter sets")
+    file_sha256 = stated_sha256 = None
     if binding.inline is not None:
         document = binding.inline
     else:
         source = binding.source or ""
         if source.startswith(("https://", "http://")):
-            from .genome import load_parameters
+            from .genome import _load_parameter_set
 
             host = urlsplit(source).hostname or ""
             allowed = [allow_hosts] if isinstance(allow_hosts, str) else allow_hosts
@@ -607,16 +618,18 @@ def _payload(binding: ModelBinding, base_dir: Path, allow_hosts: Collection[str]
                     f"allow_hosts=[{host!r}] to fetch it"
                 )
 
-            document = load_parameters(source)
+            document, file_sha256, stated_sha256 = _load_parameter_set(source)
         else:
-            document = read_json(file_inside(base_dir, source))
+            body = read_limited(file_inside(base_dir, source))
+            document = parse_json(body.decode("utf-8"))
+            file_sha256 = hashlib.sha256(body).hexdigest()
     if binding.kind == "custom":
         from .ecm import ecm_ps_problems
 
         problems = ecm_ps_problems(document)
         if problems:
             raise ValueError(f"{binding.name!r} is not an ECM Parameter Set: {problems[0]}")
-    return document
+    return document, file_sha256, stated_sha256
 
 
 def _bpx_model(

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from battwin import load, load_shapes, shacl_problems, validate_dict
+from battwin import from_dict, load, load_shapes, shacl_problems, validate_dict
 from battwin.cli import main
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "cr2032.twin.json"
@@ -26,17 +26,17 @@ def _example_doc() -> dict:
 
 
 def test_shapes_are_packaged() -> None:
-    text = load_shapes()
-    assert "sh:NodeShape" in text
-    assert "bte:TwinEnvelopeShape" in text
+    assert "bte:TwinEnvelopeShape" in load_shapes("0.1.1")
+    assert "sh:NodeShape" in load_shapes()
 
 
 @needs_pyshacl
-def test_shapes_parse_as_turtle() -> None:
+@pytest.mark.parametrize("version", ["0.1", "0.2"])
+def test_shapes_parse_as_turtle(version: str) -> None:
     from rdflib import Graph
 
     graph = Graph()
-    graph.parse(data=load_shapes(), format="turtle")
+    graph.parse(data=load_shapes(version), format="turtle")
     assert len(graph) > 0
 
 
@@ -170,3 +170,71 @@ def test_canonical_fractional_datetime_passes(good: str) -> None:
     doc = _example_doc()
     doc["state"]["as_of"] = good
     assert validate_dict(doc, shacl=True) == []
+
+
+# --- Format 0.2, which has a context and shapes of its own ----------------
+
+
+def _doc_0_2() -> dict:
+    return {
+        "bte_version": "0.2",
+        "id": "urn:example:twin",
+        "identity": {"label": "Example cell"},
+        "models": [
+            {
+                "kind": "bpx",
+                "name": "m",
+                "source": "https://example.org/bpx",
+                "validity": {"state_of_charge": [0.1, 0.9]},
+            }
+        ],
+        "state": {
+            "as_of": "2030-01-01T00:00:00.5Z",
+            "state_of_charge": 0.5,
+            "state_of_health": 1,
+            "energy_throughput_kwh": 1.5,
+            "equivalent_full_cycles": 6.5,
+        },
+        "provenance": {"created": "2030-01-01T00:00:00Z"},
+        "version": {"number": 1, "timestamp": "2030-01-01T00:00:00Z"},
+    }
+
+
+@needs_pyshacl
+def test_a_0_2_document_conforms() -> None:
+    assert validate_dict(_doc_0_2(), shacl=True) == []
+    assert shacl_problems(from_dict(_doc_0_2()).to_jsonld()) == []
+
+
+@needs_pyshacl
+@pytest.mark.parametrize(
+    ("section", "key", "value", "term"),
+    [
+        ("identity", "label", None, "schema:name"),
+        ("state", "state_of_charge", 1.5, "bte:stateOfCharge"),
+        ("state", "state_of_health", 1.6, "bte:stateOfHealth"),
+        ("state", "energy_throughput_kwh", -2, "bte:energyThroughput"),
+        ("state", "equivalent_full_cycles", -1, "bte:equivalentFullCycles"),
+        ("state", "as_of", 20300101, "bte:asOf"),
+        ("state", "as_of", "2030-01-01T00:00:00", "bte:asOf"),
+        ("provenance", "created", "yesterday", "dcterms:created"),
+        ("version", "timestamp", "2030-13-01T00:00:00Z", "bte:versionTimestamp"),
+    ],
+)
+def test_a_problem_in_a_0_2_document_is_reported(section, key, value, term) -> None:
+    doc = _doc_0_2()
+    if value is None:
+        del doc[section][key]
+    else:
+        doc[section][key] = value
+    problems = shacl_problems(doc)
+    assert problems and all(term in problem for problem in problems)
+
+
+@needs_pyshacl
+@pytest.mark.parametrize("window", [[-0.1, 0.9], [0.1, 1.9]])
+def test_both_ends_of_a_0_2_window_are_checked(window) -> None:
+    doc = _doc_0_2()
+    doc["models"][0]["validity"]["state_of_charge"] = window
+    (problem,) = shacl_problems(doc)
+    assert "bte:stateOfChargeWindow" in problem

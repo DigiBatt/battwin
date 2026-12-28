@@ -6,7 +6,7 @@ A Battery Twin Envelope is one JSON object, conventionally saved with the `.twin
 
 ```javascript
 {
-  "bte_version": "0.1.1",
+  "bte_version": "0.2",
   "id": "urn:bte:energizer-cr2032:demo-001",
   "identity":      { "label": "...", "serial_number": "...", "battinfo_iri": "...", "passport_id": "..." },
   "specification": { "battinfo_record": "https://w3id.org/battinfo/cell-spec/...", "chemistry": "Li/MnO2" },
@@ -33,9 +33,9 @@ The `id` stays identical across every version of the same twin; individual docum
 
 Each binding says *which* model applies (`kind`: `bpx`, `battmo`, `pybamm`, or `custom`; exactly one of `source` or `inline`) and *when it is valid*, via an optional `validity` operating window over temperature and state of charge. What a consumer does with that binding, and with which solver, is that consumer's business. A `solver_hint` field exists and is explicitly non-binding.
 
-## `state` and `state_history[]` carry the trajectory
+## `state` carries the latest estimate
 
-A snapshot records what was known at a moment: `as_of`, then optional estimates (`state_of_charge`, `state_of_health`, `cycle_count`, `internal_resistance_ohm`, lifetime `energy_throughput_kwh` and `equivalent_full_cycles`), plus `method` and `source_data` saying how the estimate was made and from which dataset. When a new snapshot replaces `state`, the old one is appended to `state_history`, so the envelope carries its own history rather than delegating it to whoever stores the files.
+A snapshot records what was known at a moment: `as_of`, then optional estimates (`state_of_charge`, `state_of_health`, `cycle_count`, `internal_resistance_ohm`, lifetime `energy_throughput_kwh` and `equivalent_full_cycles`), plus `method` and `source_data` saying how the estimate was made and from which dataset. A document carries only the latest snapshot. Earlier ones are in the earlier versions of the twin, which are linked by their hashes. Format 0.1 also collected them in `state_history`.
 
 ## `data[]` links measurements, never embeds them
 

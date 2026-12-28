@@ -73,6 +73,9 @@ def test_schema_command_prints_packaged_schema(capsys) -> None:
 def test_context_command_prints_packaged_context(capsys) -> None:
     assert main(["context"]) == 0
     doc = json.loads(capsys.readouterr().out)
+    assert doc["@context"]["bte"] == "https://w3id.org/battinfo/def/1004/"
+    assert main(["context", "--bte-version", "0.1"]) == 0
+    doc = json.loads(capsys.readouterr().out)
     assert doc["@context"]["bte"] == "https://w3id.org/battinfo/twin#"
 
 

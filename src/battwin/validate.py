@@ -2,12 +2,12 @@
 
 Three layers, matching the spec:
 
-1. **JSON Schema** (``battwin/schemas/twin-envelope.schema.json``) — the public,
+1. **JSON Schema** (``battwin/schemas/``, one for each format version) — the public,
    language-neutral contract. Anyone can validate an envelope without Python.
 2. **Model rules** (pydantic, :mod:`battwin.envelope`) — the reference
    implementation's stricter semantic checks (e.g. a model binding must have
    exactly one of ``source``/``inline``).
-3. **SHACL shapes** (``battwin/shapes/twin-envelope.shapes.ttl``, optional) —
+3. **SHACL shapes** (``battwin/shapes/``, one for each format version, optional) —
    graph-level constraints on the JSON-LD rendering, so envelopes exchanged
    as RDF are checkable too. Requires the ``battwin[shacl]`` extra.
 
@@ -32,15 +32,28 @@ import jsonschema
 from pydantic import ValidationError
 
 from ._sources import read_json
-from .envelope import _JSONLD_KEYS
+from .envelope import _JSONLD_KEYS, BTE_VERSION
 
-SCHEMA_RESOURCE = "twin-envelope.schema.json"
-CONTEXT_RESOURCE = "twin-envelope.context.jsonld"
-SHAPES_RESOURCE = "twin-envelope.shapes.ttl"
+#: The JSON Schema of each format. A published schema does not change.
+SCHEMA_RESOURCES = {
+    "0.1": "twin-envelope.schema.json",
+    "0.2": "twin-envelope-0.2.schema.json",
+}
+#: The JSON-LD context and the SHACL shapes of each format. The context of 0.2 is written by
+#: ``vocabulary/build.py``.
+CONTEXT_RESOURCES = {
+    "0.1": "twin-envelope.context.jsonld",
+    "0.2": "twin-envelope-0.2.context.jsonld",
+}
+SHAPES_RESOURCES = {
+    "0.1": "twin-envelope.shapes.ttl",
+    "0.2": "twin-envelope-0.2.shapes.ttl",
+}
 
 #: Namespaces used to shorten IRIs in SHACL problem strings (mirrors the
-#: prefixes bound in the packaged JSON-LD context).
+#: prefixes bound in the packaged JSON-LD contexts).
 _NAMESPACES = (
+    ("bte", "https://w3id.org/battinfo/def/1004/"),
     ("bte", "https://w3id.org/battinfo/twin#"),
     ("schema", "https://schema.org/"),
     ("battinfo", "https://w3id.org/battinfo/"),
@@ -118,24 +131,35 @@ def _build_format_checker() -> jsonschema.FormatChecker:
 _FORMAT_CHECKER = _build_format_checker()
 
 
-@lru_cache(maxsize=1)
-def load_schema() -> dict[str, Any]:
-    """Return the packaged BTE JSON Schema."""
-    text = (resources.files("battwin") / "schemas" / SCHEMA_RESOURCE).read_text("utf-8")
-    return json.loads(text)
+def _read(kind: str, folder: str, names: dict[str, str], version: str) -> str:
+    """The packaged file of format ``version`` among ``names``."""
+    name = names.get("0.1" if version.startswith("0.1.") else version)
+    if name is None:
+        raise ValueError(f"there is no {kind} for BTE {version!r}, only {list(names)}")
+    return (resources.files("battwin") / folder / name).read_text("utf-8")
 
 
-@lru_cache(maxsize=1)
-def load_context() -> dict[str, Any]:
-    """Return the packaged BTE JSON-LD context (the value of ``@context``)."""
-    text = (resources.files("battwin") / "context" / CONTEXT_RESOURCE).read_text("utf-8")
-    return json.loads(text)["@context"]
+@lru_cache
+def load_schema(version: str = BTE_VERSION) -> dict[str, Any]:
+    """Return the JSON Schema of format ``version``, such as ``"0.2"`` or ``"0.1.1"``."""
+    return json.loads(_read("schema", "schemas", SCHEMA_RESOURCES, version))
 
 
-@lru_cache(maxsize=1)
-def load_shapes() -> str:
-    """Return the packaged BTE SHACL shapes as Turtle text."""
-    return (resources.files("battwin") / "shapes" / SHAPES_RESOURCE).read_text("utf-8")
+@lru_cache
+def load_context(version: str = BTE_VERSION) -> dict[str, Any]:
+    """Return the JSON-LD context of format ``version`` (the value of ``@context``)."""
+    return json.loads(_read("context", "context", CONTEXT_RESOURCES, version))["@context"]
+
+
+@lru_cache
+def load_shapes(version: str = BTE_VERSION) -> str:
+    """Return the SHACL shapes of format ``version`` as Turtle text."""
+    return _read("shapes", "shapes", SHAPES_RESOURCES, version)
+
+
+def _format(doc: dict[str, Any]) -> str:
+    """The format whose context and shapes fit ``doc``; the newest one if it declares no known one."""
+    return "0.1" if str(doc.get("bte_version")).startswith("0.1.") else BTE_VERSION
 
 
 def _shorten(term: Any) -> str:
@@ -150,7 +174,8 @@ def _shorten(term: Any) -> str:
 def _outside_context(doc: dict[str, Any]) -> str | None:
     """The first context ``doc`` refers to instead of containing it, which rdflib would fetch."""
     left: list[Any] = [doc]
-    if doc.get("@context", load_context()) == load_context():
+    packaged = load_context(_format(doc))
+    if doc.get("@context", packaged) == packaged:
         # These fields hold JSON, in which the packaged context looks for no other context.
         models = doc.get("models")
         left = [{k: v for k, v in doc.items() if k not in ("@context", "extensions", "models")}]
@@ -173,7 +198,7 @@ def _outside_context(doc: dict[str, Any]) -> str | None:
 
 
 def shacl_problems(doc: dict[str, Any]) -> list[str]:
-    """Validate the JSON-LD rendering of ``doc`` against the packaged shapes.
+    """Validate the JSON-LD rendering of ``doc`` against the shapes of its format.
 
     Plain-JSON documents are wrapped with the packaged ``@context`` (and
     ``@id``/``@type``) first; documents that already carry ``@context`` are
@@ -198,14 +223,14 @@ def shacl_problems(doc: dict[str, Any]) -> list[str]:
     if "@context" in doc:
         jsonld = doc
     else:
-        jsonld = {"@context": load_context(), "@type": "TwinEnvelope", **doc}
+        jsonld = {"@context": load_context(_format(doc)), "@type": "TwinEnvelope", **doc}
         if isinstance(doc.get("id"), str):
             jsonld["@id"] = doc["id"]
 
     data_graph = Graph()
     data_graph.parse(data=json.dumps(jsonld), format="json-ld")
     shapes_graph = Graph()
-    shapes_graph.parse(data=load_shapes(), format="turtle")
+    shapes_graph.parse(data=load_shapes(_format(doc)), format="turtle")
 
     conforms, report, _ = pyshacl.validate(data_graph, shacl_graph=shapes_graph)
     if conforms:
@@ -228,12 +253,14 @@ def validate_dict(doc: dict[str, Any], *, shacl: bool = False) -> list[str]:
     JSON-LD rendering (requires the ``battwin[shacl]`` extra).
     """
     plain = {k: v for k, v in doc.items() if k not in _JSONLD_KEYS}
-    if "id" not in plain and "@id" in doc:
+    declared = str(plain.get("bte_version"))
+    if declared.startswith("0.1.") and "id" not in plain and "@id" in doc:
         plain["id"] = doc["@id"]
 
     problems: list[str] = []
 
-    validator = jsonschema.Draft202012Validator(load_schema(), format_checker=_FORMAT_CHECKER)
+    schema = load_schema(declared if declared.startswith("0.1.") else BTE_VERSION)
+    validator = jsonschema.Draft202012Validator(schema, format_checker=_FORMAT_CHECKER)
     for error in sorted(validator.iter_errors(plain), key=lambda e: list(e.absolute_path)):
         where = "/".join(str(p) for p in error.absolute_path) or "<root>"
         problems.append(f"schema: {where}: {error.message}")

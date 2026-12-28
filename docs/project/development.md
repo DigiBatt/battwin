@@ -93,7 +93,7 @@ cheap moment to get those details right.
 
 ## What is built and what is next
 
-Built: the BTE 0.1.1 format and its written spec; the Python SDK; all three
+Built: the BTE 0.2 format and its written spec; the Python SDK; all three
 checking layers; and the command-line tool including commands to print the
 schema and context for other tools to use.
 
@@ -101,7 +101,7 @@ Next:
 
 - Register the web addresses so the linked-data terms actually resolve (one
   change to the shared `w3id.org` redirect rules).
-- BTE 0.2, lining the format's quantity terms up with the EMMO battery
+- A later version of the format, lining the format's quantity terms up with the EMMO battery
   vocabulary, worked out together with BattINFO.
 - Let a registry store and serve twins, and add `push`/`pull` commands so
   battwin can talk to it.

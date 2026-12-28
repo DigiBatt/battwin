@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/DigiBatt/battwin/main/src/battwin/schemas/twin-envelope.schema.json",
+  "$id": "https://w3id.org/battinfo/twin/schema/0.1",
   "title": "Battery Twin Envelope",
   "description": "BTE v0.1: an immutable, exchangeable document composing identity, specification, models, state, and data links of a battery digital twin.",
   "type": "object",

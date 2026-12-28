@@ -29,9 +29,11 @@ def test_example_is_valid() -> None:
 def test_schema_and_context_are_packaged() -> None:
     schema = load_schema()
     assert schema["title"] == "Battery Twin Envelope"
-    context = load_context()
-    # BTE introduces no namespace of its own: BattINFO is the IRI authority.
-    assert context["bte"] == "https://w3id.org/battinfo/twin#"
+    assert load_context()["bte"] == "https://w3id.org/battinfo/def/1004/"
+    # Documents of format 0.1 keep the terms they were written with.
+    assert load_context("0.1.1")["bte"] == "https://w3id.org/battinfo/twin#"
+    with pytest.raises(ValueError, match="no context"):
+        load_context("0.3")
 
 
 def test_missing_identity_reported() -> None:

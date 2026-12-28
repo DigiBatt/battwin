@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 import pytest
 
+import battwin._jcs
 from battwin import from_dict, pull
+from battwin.battinfo import stated_iri
 
 OLD = "https://w3id.org/battinfo"
 NEW = "https://w3id.org/battinfo/id/1001"
@@ -58,7 +61,7 @@ def _served(iri: str) -> dict:
 
 
 def _document(version: str) -> dict:
-    return {
+    document = {
         "bte_version": version,
         "id": "urn:example:twin",
         "identity": {"label": "Example"},
@@ -69,14 +72,18 @@ def _document(version: str) -> dict:
         "extensions": {"lab:limit": 1.0, "lab:place": "Ålesund", "lab:step": 0.00001},
         "version": {"number": 1, "changed": [], "timestamp": "2026-01-01T00:00:00Z"},
     }
+    if version == "0.2":  # written without empty lists
+        del document["models"], document["state_history"], document["data"]
+        del document["version"]["changed"]
+    return document
 
 
 #: The same document as RFC 8785 writes it.
 RFC_8785 = (
-    '{"bte_version":"0.2","data":[],"extensions":{"lab:limit":1,"lab:place":"Ålesund",'
-    '"lab:step":0.00001},"id":"urn:example:twin","identity":{"label":"Example"},"models":[],'
-    '"provenance":{"created":"2026-01-01T00:00:00Z"},"state_history":[],'
-    '"version":{"changed":[],"number":1,"timestamp":"2026-01-01T00:00:00Z"}}'
+    '{"bte_version":"0.2","extensions":{"lab:limit":1,"lab:place":"Ålesund","lab:step":0.00001},'
+    '"id":"urn:example:twin","identity":{"label":"Example"},'
+    '"provenance":{"created":"2026-01-01T00:00:00Z"},'
+    '"version":{"number":1,"timestamp":"2026-01-01T00:00:00Z"}}'
 )
 
 
@@ -101,36 +108,54 @@ def test_a_format_version_battwin_does_not_know_is_refused():
         copied.next_version()
 
 
-@pytest.mark.xfail(
-    raises=(AssertionError, ValueError), reason="format 0.2 and its hash rule do not exist yet"
-)
+def test_the_hash_rule_is_the_code_of_battinfo():
+    jcs = pytest.importorskip("battinfo._jcs")
+    ours, theirs = (Path(module.__file__).read_text("utf-8") for module in (battwin._jcs, jcs))
+    assert ours == theirs
+
+
 def test_a_document_of_format_0_2_is_hashed_as_rfc_8785_says():
     digest = hashlib.sha256(RFC_8785.encode()).hexdigest()
     assert from_dict(_document("0.2")).content_hash() == f"sha256:{digest}"
 
 
-@pytest.mark.parametrize(
-    "base",
-    [
-        pytest.param(
-            OLD,
-            marks=pytest.mark.xfail(
-                raises=AssertionError, reason="the address asked for is kept, not the one stated"
-            ),
-        ),
-        NEW,
-    ],
-)
+@pytest.mark.parametrize("base", [OLD, NEW])
 def test_a_cell_has_one_address(base):
     assert pull(f"{base}/{CELL}", fetch=_served).identity.battinfo_iri == f"{NEW}/{CELL}"
 
 
-@pytest.mark.xfail(raises=AssertionError, reason="linked addresses are copied as they are")
 def test_what_a_cell_links_to_has_one_address():
     twin = pull(f"{NEW}/{CELL}", fetch=_served)
     assert twin.specification is not None
     assert twin.specification.battinfo_record == f"{NEW}/{SPEC}"
     assert [link.uri for link in twin.data] == [f"{NEW}/{DATASET}"]
+
+
+def test_a_dataset_named_by_both_addresses_is_linked_once():
+    twin = pull(f"{NEW}/{CELL}", datasets=[f"{NEW}/{DATASET}"], fetch=_served)
+    assert [link.uri for link in twin.data] == [f"{NEW}/{DATASET}"]
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [
+        None,
+        "https://example.org/cell/1",
+        f"{OLD}/id/1002/{CELL}",
+        f"{NEW}/cell/eeee-eeee-eeee-eeee",
+        f"{NEW}/{SPEC}",
+    ],
+)
+def test_the_address_of_another_record_is_not_taken_over(stated):
+    assert stated_iri({"@id": stated}, f"{OLD}/{CELL}") == f"{OLD}/{CELL}"
+
+
+@pytest.mark.parametrize("left", [OLD, NEW, f"{OLD}/id/1002"])
+@pytest.mark.parametrize("right", [OLD, NEW, f"{OLD}/id/1002"])
+def test_two_addresses_are_one_record_when_battinfo_says_so(left, right):
+    same_record = pytest.importorskip("battinfo.namespace").same_record
+    asked, stated = f"{left}/{CELL}", f"{right}/{CELL}"
+    assert (stated_iri({"@id": stated}, asked) == stated) == same_record(asked, stated)
 
 
 @pytest.mark.xfail(raises=AssertionError, reason="the refusal does not say what the set holds")

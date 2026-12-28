@@ -29,13 +29,15 @@ from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
-from ._sources import json_problem
+from . import _jcs
+from ._sources import integer_problem, json_problem
 from ._version import __version__
 
-BTE_VERSION = "0.1.1"
+#: The format that new documents declare.
+BTE_VERSION = "0.2"
 
-#: The format versions this battwin reads, the same pattern as in the JSON Schema.
-_KNOWN_VERSION = re.compile(r"0\.1\.[0-9]+")
+#: The format versions this battwin reads, the same as in the JSON Schemas.
+_KNOWN_VERSION = re.compile(r"0\.1\.[0-9]+|0\.2")
 
 _JSONLD_KEYS = ("@context", "@id", "@type")
 
@@ -76,8 +78,8 @@ def _check_version(declared: str) -> None:
     """Refuse a format whose rules, the hash rule included, this battwin does not know."""
     if not _KNOWN_VERSION.fullmatch(declared):
         raise ValueError(
-            f"the document declares bte_version {declared!r}; battwin {__version__} knows 0.1.x, "
-            "a newer battwin may know it"
+            f"the document declares bte_version {declared!r}; battwin {__version__} knows 0.1.x and "
+            "0.2, a newer battwin may know it"
         )
 
 
@@ -86,6 +88,11 @@ def _json_only(value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
     if problem:
         raise ValueError(problem)
     return value
+
+
+def _is_0_1(version: str) -> bool:
+    """Whether the rules of format 0.1 hold: its hash, ``state_history``, empty lists written."""
+    return version.startswith("0.1.")
 
 
 class _Section(BaseModel):
@@ -259,6 +266,15 @@ class TwinEnvelope(_Section):
         return _json_only(value)
 
     @model_validator(mode="after")
+    def _history_only_in_0_1(self) -> "TwinEnvelope":
+        if self.state_history and not _is_0_1(self.bte_version):
+            raise ValueError(
+                f"BTE {self.bte_version} has no state_history: earlier states are in the earlier "
+                "versions of the twin"
+            )
+        return self
+
+    @model_validator(mode="after")
     def _extensions_well_formed(self) -> "TwinEnvelope":
         if self.extensions:
             bad = [key for key in self.extensions if not _EXTENSION_KEY.fullmatch(key)]
@@ -279,20 +295,31 @@ class TwinEnvelope(_Section):
     # -- serialization ----------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        """Plain-JSON dict with None-valued fields omitted.
+        """The document as plain JSON, in its normal form (SPEC.md §4).
 
-        An empty ``extensions`` object is omitted from the canonical form
-        (SPEC.md §3.8), so ``extensions=None`` and ``extensions={}`` hash
-        identically.
+        Fields without a value and an empty ``extensions`` object are left out. Format 0.2
+        also leaves out empty lists, which 0.1 writes.
         """
         doc = self.model_dump(mode="json", exclude_none=True)
         if doc.get("extensions") == {}:
             del doc["extensions"]
+        if not _is_0_1(self.bte_version):
+            for name in ("models", "state_history", "data"):
+                if not doc[name]:
+                    del doc[name]
+            if not doc["version"]["changed"]:
+                del doc["version"]["changed"]
         return doc
 
     def canonical_json(self) -> str:
-        """Deterministic serialization used for content hashing."""
+        """The text that is hashed: RFC 8785, or for format 0.1 its own rule (SPEC.md §4)."""
         _check_version(self.bte_version)  # model_copy() does not validate
+        if not _is_0_1(self.bte_version):
+            document = self.to_dict()
+            problem = integer_problem(document)
+            if problem:
+                raise ValueError(problem)
+            return _jcs.canonical_json(document)
         return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False)
 
     def content_hash(self) -> str:
@@ -301,13 +328,13 @@ class TwinEnvelope(_Section):
     def to_jsonld(self, context: str | dict[str, Any] | None = None) -> dict[str, Any]:
         """JSON-LD rendering: the plain document plus @context/@id/@type.
 
-        By default the packaged BTE context is inlined so the document stands
+        By default the packaged context of the twin's format is inlined so the document stands
         alone; pass a URL string to reference a hosted context instead.
         """
         if context is None:
             from .validate import load_context  # local import to avoid cycle
 
-            context = load_context()
+            context = load_context(self.bte_version)
         doc: dict[str, Any] = {"@context": context, "@id": self.id, "@type": "TwinEnvelope"}
         doc.update(self.to_dict())
         return doc
@@ -321,18 +348,32 @@ class TwinEnvelope(_Section):
         top-level section updates (e.g. ``state=...``, ``data=[...]``), bumps
         the version number, and links back to this version by content hash.
         Each updated section REPLACES the previous one wholesale — no merging
-        is performed. If a new ``state`` is provided, the old one is appended
-        to ``state_history`` automatically.
+        is performed.
+
+        The new version keeps the format of this one. Pass ``bte_version="0.2"`` to
+        continue a twin of format 0.1 in 0.2. In 0.1 a replaced ``state`` is appended to
+        ``state_history``. Format 0.2 has no such list: earlier states are read from the
+        earlier versions, so keep those.
         """
         unknown = set(updates) - set(type(self).model_fields)
         if unknown:
             raise ValueError(f"unknown envelope sections: {sorted(unknown)}")
-        for reserved in ("version", "bte_version", "id"):
+        declared = updates.pop("bte_version", self.bte_version)
+        if declared != self.bte_version and not (
+            _is_0_1(self.bte_version) and declared == BTE_VERSION
+        ):
+            raise ValueError(f"a twin of BTE {self.bte_version} cannot continue in {declared!r}")
+        for reserved in ("version", "id"):
             if reserved in updates:
                 raise ValueError(f"'{reserved}' cannot be updated via next_version()")
 
         data = self.model_dump(exclude_none=False)
-        if "state" in updates and self.state is not None:
+        data["bte_version"] = declared
+        dropped = []
+        if not _is_0_1(declared):
+            dropped = ["state_history"] if data["state_history"] else []
+            data["state_history"] = []
+        elif "state" in updates and self.state is not None:
             data["state_history"] = [*data["state_history"], data["state"]]
         for key, value in updates.items():
             data[key] = value
@@ -340,7 +381,7 @@ class TwinEnvelope(_Section):
         data["version"] = VersionInfo(
             number=self.version.number + 1,
             previous=self.content_hash(),
-            changed=sorted(updates),
+            changed=sorted({*updates, *dropped}),
             timestamp=timestamp or datetime.now(timezone.utc),
         )
         return TwinEnvelope.model_validate(data)

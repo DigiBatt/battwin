@@ -1,0 +1,159 @@
+{
+  "about": "BTE content hashes, see SPEC.md section 4. 'document' is JSON text. A document in 'invalid' must be refused. 'chain' lists versions of one twin, each linked to the last.",
+  "valid": [
+    {
+      "name": "0.1/plain",
+      "document": "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.1.1\",\"data\":[],\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"state_history\":[],\"version\":{\"changed\":[],\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:a2c67f161ce5eac42dc1385f64fc65a24c333123e890afef438663b2c8329644"
+    },
+    {
+      "name": "0.1/numbers",
+      "document": "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:n\":[1.0,-0.0,0.00001,1e-7,1e16,1e21,0.1,5e-324,100]},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.1.1\",\"data\":[],\"extensions\":{\"lab:n\":[1.0,-0.0,1e-05,1e-07,1e+16,1e+21,0.1,5e-324,100]},\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"state_history\":[],\"version\":{\"changed\":[],\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:b21f63ad80f5c4b42d0c70c749bd9c41f917d14df6de0fa18af52ced05277795"
+    },
+    {
+      "name": "0.1/text",
+      "document": "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:t\":\"\\u00c5lesund \\u20ac \\ud83d\\udd0b \\u0007 \\\" \\\\ / \\u2028\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.1.1\",\"data\":[],\"extensions\":{\"lab:t\":\"\\u00c5lesund \\u20ac \\ud83d\\udd0b \\u0007 \\\" \\\\ / \\u2028\"},\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"state_history\":[],\"version\":{\"changed\":[],\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:e596c9bbd85c98eabf3f413b72473637e1d9bdf47a715c483328e4b556e93b57"
+    },
+    {
+      "name": "0.1/key-order",
+      "document": "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:\\ufb33\":1,\"lab:\\ud83d\\udd0b\":2,\"lab:b\":3,\"lab:B\":4},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.1.1\",\"data\":[],\"extensions\":{\"lab:B\":4,\"lab:b\":3,\"lab:\\ufb33\":1,\"lab:\\ud83d\\udd0b\":2},\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"state_history\":[],\"version\":{\"changed\":[],\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:ba3e6fd9ad2153257fab852dfa930c3ded463c967af16c4378e71630ebde21d7"
+    },
+    {
+      "name": "0.1/whole-numbers",
+      "document": "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"specification\":{\"nominal_capacity_ah\":5},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.1.1\",\"data\":[],\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"specification\":{\"nominal_capacity_ah\":5.0},\"state_history\":[],\"version\":{\"changed\":[],\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:3dbee76355a2c3348c410e925491df96994300825d2637ab4225bfff9cbfc651"
+    },
+    {
+      "name": "0.1/null-in-embedded-document",
+      "document": "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[{\"kind\":\"custom\",\"name\":\"m\",\"inline\":{\"a\":null,\"b\":[null,true,{}]}}],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.1.1\",\"data\":[],\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[{\"inline\":{\"a\":null,\"b\":[null,true,{}]},\"kind\":\"custom\",\"name\":\"m\"}],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"state_history\":[],\"version\":{\"changed\":[],\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:896d42390e1670b5f661076fd46152d03be50c1fc9610dba8cfc692ab4f51877"
+    },
+    {
+      "name": "0.1/not-in-normal-form",
+      "document": "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{},\"specification\":{\"chemistry\":null},\"data\":[],\"provenance\":{\"created\":\"2026-01-01T02:00:00.500+02:00\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00\"}}",
+      "canonical": "{\"bte_version\":\"0.1.1\",\"data\":[],\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[],\"provenance\":{\"created\":\"2026-01-01T00:00:00.5Z\"},\"specification\":{},\"state_history\":[],\"version\":{\"changed\":[],\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:b45c6976698d9f9122413418e9948b5461118095a74680cbcfd9902f97e66854"
+    },
+    {
+      "name": "0.2/plain",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:a41e866617eb0cb7f5a2b11c0f51f30c557a7e6e8717174aca52b50bcb972436"
+    },
+    {
+      "name": "0.2/numbers",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:n\":[1.0,-0.0,0.00001,1e-7,1e16,1e21,0.1,5e-324,100]},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.2\",\"extensions\":{\"lab:n\":[1,0,0.00001,1e-7,10000000000000000,1e+21,0.1,5e-324,100]},\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:d6ca9ddc425f875ded8b0855dd1f596eacf91256b3892aeb03c87f8c95d57e61"
+    },
+    {
+      "name": "0.2/text",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:t\":\"\\u00c5lesund \\u20ac \\ud83d\\udd0b \\u0007 \\\" \\\\ / \\u2028\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.2\",\"extensions\":{\"lab:t\":\"\u00c5lesund \u20ac \ud83d\udd0b \\u0007 \\\" \\\\ / \u2028\"},\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:2fefb1809b62c70472c4e04c4ee994fb551af78fec2639663c17170687ae9016"
+    },
+    {
+      "name": "0.2/key-order",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:\\ufb33\":1,\"lab:\\ud83d\\udd0b\":2,\"lab:b\":3,\"lab:B\":4},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.2\",\"extensions\":{\"lab:B\":4,\"lab:b\":3,\"lab:\ud83d\udd0b\":2,\"lab:\ufb33\":1},\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:c6626f9f7690ed87ed2f0111dad126190033535aa41e1b40768946ca3147ce5d"
+    },
+    {
+      "name": "0.2/whole-numbers",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"specification\":{\"nominal_capacity_ah\":5},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"specification\":{\"nominal_capacity_ah\":5},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:b38043111b17bbb0bba3df4c16332a0d99c88bdda384c1f12325ec9500f9f548"
+    },
+    {
+      "name": "0.2/null-in-embedded-document",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[{\"kind\":\"custom\",\"name\":\"m\",\"inline\":{\"a\":null,\"b\":[null,true,{}]}}],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"models\":[{\"inline\":{\"a\":null,\"b\":[null,true,{}]},\"kind\":\"custom\",\"name\":\"m\"}],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:c67cf07a771968bd38f878b974c3fbcc746a03cfd42e1199880c202926d094d4"
+    },
+    {
+      "name": "0.2/json-ld",
+      "document": "{\"@context\":\"https://w3id.org/battinfo/def/1004/0.2.0/context.jsonld\",\"@type\":\"TwinEnvelope\",\"@id\":\"urn:example:twin\",\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "canonical": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "content_hash": "sha256:a41e866617eb0cb7f5a2b11c0f51f30c557a7e6e8717174aca52b50bcb972436"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "0.2/no-version",
+      "document": "{\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/patch-number",
+      "document": "{\"bte_version\":\"0.2.0\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/state-history",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"state_history\":[{\"as_of\":\"2026-01-01T00:00:00Z\"}],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/empty-list",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"data\":[],\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/empty-extensions",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/null-field",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"specification\":{\"chemistry\":null},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/time-with-offset",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"state\":{\"as_of\":\"2026-01-01T02:00:00+02:00\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/time-without-offset",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"state\":{\"as_of\":\"2026-01-01T00:00:00\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/time-with-trailing-zero",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"state\":{\"as_of\":\"2026-01-01T00:00:00.50Z\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/time-with-seven-digits",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"state\":{\"as_of\":\"2026-01-01T00:00:00.1234567Z\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/number-as-text",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"specification\":{\"nominal_capacity_ah\":\"5\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/integer-too-large",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:n\":9007199254740993},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/not-a-number",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:n\":NaN},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/repeated-key",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:n\":1,\"lab:n\":2},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/lone-surrogate",
+      "document": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:t\":\"\\ud83d\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    },
+    {
+      "name": "0.2/other-json-ld-id",
+      "document": "{\"@id\":\"urn:example:other\",\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+    }
+  ],
+  "chain": [
+    "{\"bte_version\":\"0.1.1\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"extensions\":{\"lab:n\":[1.0,-0.0,0.00001,1e-7,1e16,1e21,0.1,5e-324,100]},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+    "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":2,\"previous\":\"sha256:b21f63ad80f5c4b42d0c70c749bd9c41f917d14df6de0fa18af52ced05277795\",\"timestamp\":\"2026-01-01T00:00:00Z\"}}"
+  ]
+}

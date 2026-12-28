@@ -1,0 +1,32 @@
+# Battery twin vocabulary
+
+These are the terms that a document of the Battery Twin Envelope format uses as linked data. They are not released yet, so they can still change.
+
+`build.py` holds one list with every key of the format and the term it stands for, and writes the three files in `0.2.0/` from it. Run `python vocabulary/build.py` after a change. `tests/test_vocabulary.py` fails when the files, the list and the JSON Schema of the format disagree.
+
+- `vocab.ttl` defines the terms.
+- `context.jsonld` maps the keys of a document to them.
+- `twin-envelope.schema.json` is the JSON Schema of format 0.2, copied from the package.
+
+The script also writes the context into the package, as `src/battwin/context/twin-envelope-0.2.context.jsonld`.
+
+## Address
+
+The files follow the rules for publisher vocabularies in `def/README.md` of the BattINFO repository. SINTEF holds prefix 1004 for the format, so a term is `https://w3id.org/battinfo/def/1004/{term}`. The short name in documents is `bte:`. A release is published by a pull request that adds the folder to BattINFO as `def/1004/0.2.0/`.
+
+A release has the number of the format it belongs to, so release 0.2.0 belongs to format 0.2. Released terms can't be renamed, removed or given another meaning.
+
+## Choices
+
+- Quantities are those of EMMO. A term such as `bte:stateOfCharge` says where a document writes the quantity, and `skos:broadMatch` names the quantity itself. Units are in the definitions.
+- `schema.org`, Dublin Core and PROV terms are used where they fit, as BattINFO does.
+- `chemistry` and `form_factor` are left out of the graph. BattINFO has placeholders for both until EMMO defines them. A key that is left out can be added in a later release.
+- The battery and its design have a term each, `bte:batteryRecord` and `bte:specificationRecord`. The context of format 0.1 uses one term for both.
+- The range of a validity window is an ordered list with terms of its own. The context of format 0.1 writes it as two values without order, under the term for the state of the battery.
+- Documents of format 0.1 keep the context they were written with.
+
+## Open
+
+- EMMO has no quantity for equivalent full cycles.
+- The format does not say which state of health, internal resistance, energy throughput, full cycle or temperature it means. The scope notes say so for all but the temperature.
+- A relative path in `source`, `uri` or `source_data` becomes an address that depends on where the document was read. Only absolute addresses are safe in the graph.
