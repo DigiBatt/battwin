@@ -6,6 +6,8 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 
 - `battwin[ecm]` installs PyBaMM 26.3 or newer for equivalent-circuit models. Running a BPX set still needs `battwin[sim]`, and says so when PyBaMM is too old or `bpx` is missing.
