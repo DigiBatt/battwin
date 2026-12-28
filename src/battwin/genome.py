@@ -45,6 +45,7 @@ from .battinfo import (
     fetch_battinfo_record,
     open_url,
     record_node,
+    stated_iri,
 )
 from .envelope import DataLink, ModelBinding, StateSnapshot, TwinEnvelope
 from .io import save
@@ -239,11 +240,14 @@ def pull(
     if envelope.identity.battinfo_iri and spec is not None and spec.battinfo_record:
         # A cell record need not repeat what its specification says.
         design = envelope_from_battinfo(spec.battinfo_record, fetch=record)
+        design_iri = stated_iri(record(spec.battinfo_record), spec.battinfo_record)
         envelope = envelope.model_copy(
             update={
                 "identity": _filled(envelope.identity, design.identity, ("manufacturer", "model")),
                 "specification": _filled(
-                    spec, design.specification, tuple(type(spec).model_fields)
+                    spec.model_copy(update={"battinfo_record": design_iri}),
+                    design.specification,
+                    tuple(type(spec).model_fields),
                 ),
             }
         )
@@ -256,10 +260,13 @@ def pull(
         wanted += _linked_datasets(record(iri))
         if not isinstance(datasets, bool):
             wanted += datasets_named
-    links = [_data_link(one, record(one)) for one in dict.fromkeys(wanted)]
+    links: dict[str, DataLink] = {}
+    for one in wanted:
+        address = stated_iri(record(one), one)  # two forms of an address give one link
+        links.setdefault(address, _data_link(address, record(one)))
 
-    models = [_model_binding(one, record(one)) for one in parameters_named]
-    return envelope.model_copy(update={"data": links, "models": models})
+    models = [_model_binding(stated_iri(record(one), one), record(one)) for one in parameters_named]
+    return envelope.model_copy(update={"data": list(links.values()), "models": models})
 
 
 def _filled(section: Any, source: Any, names: tuple[str, ...]) -> Any:
@@ -485,13 +492,36 @@ def load_parameters(
     ``Metadata`` and ``@context`` describe the file rather than the cell, and
     BPX parsers up to 1.1 refuse them, so they are left out.
     """
-    file = _parameter_file(data_files(iri, fetch=fetch))
+    return _load_parameter_set(iri, fetch, download)[0]
+
+
+def _load_parameter_set(
+    iri: str, fetch: Fetch | None = None, download: Download | None = None
+) -> tuple[dict[str, Any], str, str | None]:
+    """The document, the SHA-256 of the file it was in, and the ``parameters_sha256`` stated.
+
+    The last is the publisher's hash of the parameters. The file can be a converted copy, in
+    which case its content no longer has that hash.
+    """
+    record = record_node((fetch or fetch_battinfo_record)(iri), iri)
+    file = _parameter_file(_files_of(record))
     if file is None:
         raise ValueError(f"{iri}: the record has no BPX file")
-    doc = parse_json(_checked(file, download, iri))
+    body = _checked(file, download, iri)
+    doc = parse_json(body)
     if not isinstance(doc, dict):
         raise ValueError(f"{file.url}: not a BPX document")
-    return {key: value for key, value in doc.items() if key not in ("Metadata", "@context")}
+    document = {key: value for key, value in doc.items() if key not in ("Metadata", "@context")}
+    return document, hashlib.sha256(body).hexdigest(), _stated_fingerprint(record)
+
+
+def _stated_fingerprint(record: dict[str, Any]) -> str | None:
+    for block in (record.get("battinfo_records") or {}).values():
+        for body in block.values() if isinstance(block, dict) else ():
+            value = body.get("parameters_sha256") if isinstance(body, dict) else None
+            if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value):
+                return value
+    return None
 
 
 # -- BDF files ---------------------------------------------------------------
@@ -722,6 +752,8 @@ def write_records(
         # A path says something about this machine and nothing to a reader elsewhere.
         "parameters": source or (Path(result.parameters).name if result.parameters else None),
         "parameters_hash": result.parameters_hash,
+        "parameters_sha256": result.parameters_sha256,
+        "parameters_file_sha256": result.parameters_file_sha256,
         "mesh": result.mesh and {name: int(points) for name, points in result.mesh.items()},
         "initial_soc": float(result.initial_soc),
         "ambient_celsius": float(result.ambient_celsius),
@@ -733,6 +765,8 @@ def write_records(
     # changing the number would give an unchanged run another identifier.
     facts: dict[str, Any] = {**run, "cell": seed_iri(cell_iri), "kind": kind, "name": name}
     del facts["completed"], facts["tool"]
+    # Added later. parameters_hash already says which parameters ran.
+    del facts["parameters_sha256"], facts["parameters_file_sha256"]
     # The type of the model and the content of its parameters say what ran. The name of the
     # parameter set does not: correcting a title must not make another run of it.
     if result.model_type and result.parameters_hash:

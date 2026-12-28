@@ -14,6 +14,7 @@ import pytest
 
 import battwin._jcs
 from battwin import from_dict, pull
+from battwin.battinfo import stated_iri
 
 OLD = "https://w3id.org/battinfo"
 NEW = "https://w3id.org/battinfo/id/1001"
@@ -118,28 +119,43 @@ def test_a_document_of_format_0_2_is_hashed_as_rfc_8785_says():
     assert from_dict(_document("0.2")).content_hash() == f"sha256:{digest}"
 
 
-@pytest.mark.parametrize(
-    "base",
-    [
-        pytest.param(
-            OLD,
-            marks=pytest.mark.xfail(
-                raises=AssertionError, reason="the address asked for is kept, not the one stated"
-            ),
-        ),
-        NEW,
-    ],
-)
+@pytest.mark.parametrize("base", [OLD, NEW])
 def test_a_cell_has_one_address(base):
     assert pull(f"{base}/{CELL}", fetch=_served).identity.battinfo_iri == f"{NEW}/{CELL}"
 
 
-@pytest.mark.xfail(raises=AssertionError, reason="linked addresses are copied as they are")
 def test_what_a_cell_links_to_has_one_address():
     twin = pull(f"{NEW}/{CELL}", fetch=_served)
     assert twin.specification is not None
     assert twin.specification.battinfo_record == f"{NEW}/{SPEC}"
     assert [link.uri for link in twin.data] == [f"{NEW}/{DATASET}"]
+
+
+def test_a_dataset_named_by_both_addresses_is_linked_once():
+    twin = pull(f"{NEW}/{CELL}", datasets=[f"{NEW}/{DATASET}"], fetch=_served)
+    assert [link.uri for link in twin.data] == [f"{NEW}/{DATASET}"]
+
+
+@pytest.mark.parametrize(
+    "stated",
+    [
+        None,
+        "https://example.org/cell/1",
+        f"{OLD}/id/1002/{CELL}",
+        f"{NEW}/cell/eeee-eeee-eeee-eeee",
+        f"{NEW}/{SPEC}",
+    ],
+)
+def test_the_address_of_another_record_is_not_taken_over(stated):
+    assert stated_iri({"@id": stated}, f"{OLD}/{CELL}") == f"{OLD}/{CELL}"
+
+
+@pytest.mark.parametrize("left", [OLD, NEW, f"{OLD}/id/1002"])
+@pytest.mark.parametrize("right", [OLD, NEW, f"{OLD}/id/1002"])
+def test_two_addresses_are_one_record_when_battinfo_says_so(left, right):
+    same_record = pytest.importorskip("battinfo.namespace").same_record
+    asked, stated = f"{left}/{CELL}", f"{right}/{CELL}"
+    assert (stated_iri({"@id": stated}, asked) == stated) == same_record(asked, stated)
 
 
 @pytest.mark.xfail(raises=AssertionError, reason="the refusal does not say what the set holds")

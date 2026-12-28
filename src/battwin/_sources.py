@@ -81,10 +81,15 @@ def parse_json(text: str | bytes) -> Any:
 
 def read_json(path: str | Path) -> Any:
     """The content of a JSON file, read with the limits of this module."""
+    return parse_json(read_limited(path).decode("utf-8"))
+
+
+def read_limited(path: str | Path) -> bytes:
+    """The bytes of a file, unless it is too large for a JSON document."""
     path = Path(path)
     if path.stat().st_size > _MAX_JSON_BYTES:
         raise ValueError(f"the file is larger than {_MAX_JSON_BYTES // 1024**2} MB")
-    return parse_json(path.read_text(encoding="utf-8"))
+    return path.read_bytes()
 
 
 def file_inside(folder: str | Path, reference: str) -> Path:

@@ -27,6 +27,7 @@ the specification it names to ``specification.battinfo_record``.
 from __future__ import annotations
 
 import http.client
+import re
 import time
 import urllib.error
 import urllib.request
@@ -176,11 +177,13 @@ def envelope_from_battinfo(
     and voltage when present) seed ``identity`` and ``specification``.
     ``specification.battinfo_record`` carries the specification's IRI, and for
     a physical cell ``identity.battinfo_iri`` carries the cell's, so consumers
-    can re-resolve both. ``label`` and ``chemistry`` override what the record
+    can re-resolve both. When the record states its own address in another form than
+    ``iri``, the stated one is kept. ``label`` and ``chemistry`` override what the record
     says (useful while a record is sparse). ``fetch`` injects a record loader
     for tests (defaults to :func:`fetch_battinfo_record`).
     """
     doc = record_node((fetch or fetch_battinfo_record)(iri), iri)
+    iri = stated_iri(doc, iri)
     product = _product_block(doc)
     metadata_raw = doc.get("metadata")
     metadata: dict[str, Any] = metadata_raw if isinstance(metadata_raw, dict) else {}
@@ -237,6 +240,30 @@ def envelope_from_battinfo(
         provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{__version__}"),
         version=VersionInfo(timestamp=now),
     )
+
+
+#: A BattINFO record's address: ``/battinfo/cell/{uid}``, or ``/battinfo/id/{prefix}/cell/{uid}``.
+_RECORD_IRI = re.compile(r"https?://w3id\.org/battinfo/(?:id/([0-9]+)/)?([a-z-]+)/([0-9a-z-]+)")
+#: The publisher whose records also have an address of the first form.
+_FIRST_PUBLISHER = "1001"
+
+
+def _record_key(iri: str) -> tuple[str, str, str] | None:
+    match = _RECORD_IRI.fullmatch(iri)
+    return (match[1] or _FIRST_PUBLISHER, match[2], match[3]) if match else None
+
+
+def stated_iri(node: dict[str, Any], asked: str) -> str:
+    """The address that the record found at ``asked`` gives as its own (``@id``).
+
+    It counts only if both name the same record, by the rule of ``battinfo.same_record``.
+    Otherwise ``asked`` is kept: a record that points elsewhere, for example to its
+    replacement, does not change what a twin refers to.
+    """
+    stated = node.get("@id")
+    if isinstance(stated, str) and _record_key(stated) not in (None, _record_key(asked)):
+        return asked
+    return stated if isinstance(stated, str) and _record_key(stated) else asked
 
 
 def record_node(doc: dict[str, Any], iri: str | None = None) -> dict[str, Any]:

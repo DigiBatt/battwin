@@ -8,6 +8,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Added
 
+- `SimulationResult.parameters_sha256` is the hash that a published parameter set states, and `parameters_file_sha256` that of the file that ran. `write_records` writes both to the run settings. Run identifiers do not depend on them.
 - BTE 0.2. The content hash is the SHA-256 of the stored document as RFC 8785 writes it. A 0.2 document is refused unless it is in the normal form of SPEC.md section 4: UTC times with `Z`, no null fields, no empty lists. Documents of format 0.1 load, validate and hash as before.
 - `next_version(bte_version="0.2")` continues a twin of format 0.1 in 0.2. Without it a twin keeps its format.
 - `conformance/hash-vectors.json`: documents with their hashes, and documents that have to be refused.
@@ -24,6 +25,7 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
+- `pull` and `envelope_from_battinfo` store the address that a record states as its own, for the cell, its specification, datasets and parameter sets. A cell pulled by its older address gets the same stored address as one pulled by `/id/1001/`. Addresses in existing twins are not changed.
 - New twins declare BTE 0.2, which battwin 0.6 and older cannot read. `load_schema()` returns the schema of 0.2.
 - Format 0.2 has no `state_history`. Earlier states are in the earlier versions of a twin.
 - A JSON file in which an object repeats a key is refused.
