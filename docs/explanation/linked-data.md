@@ -2,27 +2,27 @@
 
 Every conforming envelope also renders as JSON-LD ([how to do it](../howto/jsonld.md)). This page explains the naming decisions behind that rendering.
 
-## BattINFO owns the names
+## Where the terms are defined
 
-BTE deliberately introduces **no new namespace**. BattINFO (`https://w3id.org/battinfo`, a registered w3id namespace) is the authority for battery-related IRIs, and BTE terms live under it:
+The terms of the format are a vocabulary of their own, `https://w3id.org/battinfo/def/1004`, with the short name `bte:`. For example, `bte:stateOfHealth` is `https://w3id.org/battinfo/def/1004/stateOfHealth`. BattINFO keeps a register of numbered prefixes for organisations that define battery terms, and 1004 is held by SINTEF for the Battery Twin Envelope format.
 
-- vocabulary terms: `https://w3id.org/battinfo/twin#` (the `bte:` prefix), for example `bte:stateOfHealth`;
-- twin *instances*, when registered, follow the BattINFO registry resource pattern `https://w3id.org/battinfo/twin/{id}`;
-- a hosted context is planned at `https://w3id.org/battinfo/twin/context`, mirroring the existing BattINFO context convention, so envelopes can reference the context by URL instead of inlining it.
+The vocabulary belongs to the format and not to battwin, because other tools write twins too. This is the [package-is-not-the-format principle](design.md#the-package-is-not-the-format) again.
 
-Why not a battwin namespace? Because a second battery vocabulary is exactly the fragmentation BTE exists to avoid. One authority for battery IRIs means one place to look a term up, and it keeps the format's identity separate from any one implementation's, in line with the [package-is-not-the-format principle](design.md#the-package-is-not-the-format).
+A prefix of its own does not mean a second battery vocabulary. The terms say where a twin writes something, such as the estimated state of charge, and name the EMMO quantity it stands for. Names, makers and dates use schema.org and Dublin Core.
 
-The context maps identity fields to schema.org terms rather than minting equivalents, for the same reason.
+Each format has a release with the same number, so format 0.2 goes with release 0.2.0. A released term keeps its meaning for good, and a twin written today can still be read when later releases add terms.
 
-```{admonition} Term IRIs are provisional
+```{admonition} Terms of format 0.2 are provisional
 :class: warning
 
-The `/twin` redirect rules are not yet part of the battinfo w3id registration, so the term IRIs do not dereference yet. Treat them as provisional until the redirects land. Deeper EMMO alignment (quantities, units) is planned for BTE 0.2 in coordination with BattINFO.
+Release 0.2.0 is not published yet. Until then its addresses do not resolve and its terms can change.
 ```
+
+Twins of format 0.1 keep the terms they were written with, under `https://w3id.org/battinfo/twin#`. Those addresses do not resolve.
 
 ## Why a SHACL layer exists at all
 
-Once an envelope is RDF, constraints can be stated and checked in RDF's own terms, and some things are naturally checked there (datatype-level datetime canonicality, for instance). The packaged SHACL shapes make that check portable to any RDF toolchain, not just battwin's. How the SHACL layer relates to the other two is covered in [how the validation layers fit together](validation.md).
+Once an envelope is RDF, constraints can be stated and checked in RDF's own terms, and some things are naturally checked there (the range of a state of charge, for instance). The packaged SHACL shapes make that check portable to any RDF toolchain, not just battwin's. How the SHACL layer relates to the other two is covered in [how the validation layers fit together](validation.md).
 
 ## Where this connects to the rest of the stack
 

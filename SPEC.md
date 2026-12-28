@@ -178,7 +178,7 @@ production twin platforms; BTE standardizes the *shape*, not the platform.)
 
 ## 5. Validation and conformance
 
-A document conforms to BTE 0.2 if it validates against the JSON Schema of this version (`battwin/schemas/twin-envelope-0.2.schema.json`) **and** satisfies the semantic rules above (one-of `source`/`inline`; ordered windows; the normal form of §4.1; version-chain rules when a predecessor is available). Each format has its own schema with its own identifier, `https://w3id.org/battinfo/twin/schema/0.2` for this one, and a published schema does not change. The address does not resolve yet.
+A document conforms to BTE 0.2 if it validates against the JSON Schema of this version (`battwin/schemas/twin-envelope-0.2.schema.json`) **and** satisfies the semantic rules above (one-of `source`/`inline`; ordered windows; the normal form of §4.1; version-chain rules when a predecessor is available). Each format has its own schema with its own identifier, `https://w3id.org/battinfo/def/1004/0.2.0/twin-envelope.schema.json` for this one, and a published schema does not change. The address resolves once release 0.2.0 of the vocabulary (§6) is published.
 
 The reference SDK (`pip install battwin`) implements both layers:
 `battwin validate <file>`.
@@ -192,22 +192,16 @@ and `"@type": "TwinEnvelope"` to a conforming document yields JSON-LD, mapping
 identity fields to schema.org and domain terms to the `bte:` prefix, with
 BattINFO IRIs as first-class references. `@id` MUST equal `id`. These members are not part of the content hash, so a reader should take the terms from the published context rather than from an unknown one.
 
-BTE deliberately introduces **no new namespace**: BattINFO
-(`https://w3id.org/battinfo`, a registered w3id namespace) is the authority
-for battery-related IRIs, and BTE terms live under it:
+The terms are defined in a vocabulary of their own, `https://w3id.org/battinfo/def/1004`. BattINFO's register of publisher prefixes gives the number 1004 to SINTEF for it, and BattINFO's rules for such vocabularies apply:
 
-- vocabulary terms: `https://w3id.org/battinfo/twin#` (the `bte:` prefix),
-  e.g. `bte:stateOfHealth` = `https://w3id.org/battinfo/twin#stateOfHealth`;
-- twin *instances*, when registered, follow the BattINFO registry resource
-  pattern: `https://w3id.org/battinfo/twin/{id}`;
-- a hosted context is planned at `https://w3id.org/battinfo/twin/context`
-  (mirroring the existing `https://w3id.org/battinfo/context/records/v1.json`
-  convention), so envelopes can reference the context by URL instead of
-  inlining it.
+- A term is `https://w3id.org/battinfo/def/1004/{term}`, for example `bte:stateOfHealth` = `https://w3id.org/battinfo/def/1004/stateOfHealth`. Units are in the definition of a term and not in its name.
+- Each format has a release of the vocabulary with the same number. Release 0.2.0 belongs to format 0.2 and holds `vocab.ttl`, `context.jsonld` and `twin-envelope.schema.json` under `https://w3id.org/battinfo/def/1004/0.2.0/`. A document can refer to the context by that address or contain it.
+- A released term is never removed or given another meaning.
+- Quantities are those of EMMO, which the terms name. Terms of schema.org, Dublin Core and PROV are used where they fit.
 
-Until the `/twin` redirect rules are added to the battinfo w3id registration,
-treat term IRIs as provisional. Deeper EMMO alignment (quantities, units) is
-planned for a later version in coordination with BattINFO.
+`chemistry` and `form_factor` have no term yet and are left out of the graph. A relative path in `source`, `uri` or `source_data` becomes an address that depends on where the document was read, so only absolute addresses are safe in the graph.
+
+Until release 0.2.0 is published, treat the terms as provisional. `https://w3id.org/battinfo/twin/{id}` is reserved for twins that a registry holds.
 
 ## 7. Non-goals
 
@@ -236,6 +230,7 @@ Union under grant agreement 101103997.
 
 Documents that declare `0.1.x` stay valid and keep their hashes. Their schema is `battwin/schemas/twin-envelope.schema.json`. They differ from 0.2 as follows:
 
+- They have a JSON-LD context and SHACL shapes of their own, with terms under `https://w3id.org/battinfo/twin#`. These addresses do not resolve.
 - `state_history` MAY hold prior state snapshots, oldest first. When a new snapshot replaces `state`, the old one SHOULD be appended.
 - A document MUST declare a `bte_version` at least as new as the earliest version that defines every field it uses. `extensions`, `energy_throughput_kwh` and `equivalent_full_cycles` need `0.1.1`.
 - A stored document need not be in canonical form. For hashing, times are converted to the form of §4.1 (a time without an offset is taken as UTC), null fields and an empty `extensions` are left out, and `models`, `state_history`, `data` and `version.changed` are written as `[]` when empty or absent. Fields defined as decimal numbers are written with a decimal point (`5.0`).

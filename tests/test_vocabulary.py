@@ -1,4 +1,4 @@
-"""The draft vocabulary in vocabulary/ agrees with the format and loses nothing it maps."""
+"""The vocabulary in vocabulary/ agrees with the format and loses nothing it maps."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from battwin import TwinEnvelope, load_schema
+from battwin import TwinEnvelope, load_context, load_schema
 
 rdflib = pytest.importorskip("rdflib")
 
@@ -20,7 +20,7 @@ sys.modules[spec.name] = build
 spec.loader.exec_module(build)
 
 FILES = build.files()
-BTE = rdflib.Namespace(f"https://w3id.org/battinfo/def/{build.PLACEHOLDER}/")
+BTE = rdflib.Namespace("https://w3id.org/battinfo/def/1004/")
 UNMAPPED = {"specification.chemistry", "specification.form_factor"}
 
 #: A twin that uses every field.
@@ -94,13 +94,7 @@ def vocabulary():
 
 @pytest.fixture(scope="module")
 def twin():
-    TwinEnvelope.model_validate(TWIN)
-    document = {
-        "@context": json.loads(FILES["context.jsonld"])["@context"],
-        "@id": TWIN["id"],
-        "@type": "TwinEnvelope",
-        **TWIN,
-    }
+    document = TwinEnvelope.model_validate(TWIN).to_jsonld()
     return rdflib.Graph().parse(data=json.dumps(document), format="json-ld")
 
 
@@ -123,6 +117,7 @@ def test_the_files_in_the_repository_are_current() -> None:
     assert {p.name for p in folder.iterdir()} == set(FILES)
     for name, text in FILES.items():
         assert (folder / name).read_text("utf-8") == text, name
+    assert load_context("0.2") == json.loads(FILES["context.jsonld"])["@context"]
 
 
 def test_every_key_of_the_format_has_a_decision() -> None:

@@ -12,12 +12,14 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - BTE 0.2. The content hash is the SHA-256 of the stored document as RFC 8785 writes it. A 0.2 document is refused unless it is in the normal form of SPEC.md section 4: UTC times with `Z`, no null fields, no empty lists. Documents of format 0.1 load, validate and hash as before.
 - `next_version(bte_version="0.2")` continues a twin of format 0.1 in 0.2. Without it a twin keeps its format.
 - `conformance/hash-vectors.json`: documents with their hashes, and documents that have to be refused.
-- `load_schema(version)` and `battwin schema --bte-version`.
+- `load_schema(version)`, `load_context(version)` and `load_shapes(version)`, and `--bte-version` for `battwin schema` and `battwin context`.
+- `vocabulary/`: the terms of format 0.2, with the script that writes them and the JSON-LD context from one list.
 
 ### Changed
 
 - `pull` and `envelope_from_battinfo` store the address that a record states as its own, for the cell, its specification, datasets and parameter sets. A cell pulled by its older address gets the same stored address as one pulled by `/id/1001/`. Addresses in existing twins are not changed.
 - New twins declare BTE 0.2, which battwin 0.6 and older cannot read. `load_schema()` returns the schema of 0.2.
+- Format 0.2 has a JSON-LD context and SHACL shapes of its own, with terms under `https://w3id.org/battinfo/def/1004/`. The battery and its design have different terms, validity windows keep their order, numbers are `xsd:double`, times are `xsd:dateTime`, and `chemistry` and `form_factor` are left out of the graph. Format 0.1 keeps its context. `load_context()` and `load_shapes()` return those of 0.2.
 - Format 0.2 has no `state_history`. Earlier states are in the earlier versions of a twin.
 - A JSON file in which an object repeats a key is refused.
 

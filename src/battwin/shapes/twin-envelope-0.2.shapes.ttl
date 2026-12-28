@@ -1,0 +1,92 @@
+# SHACL shapes for the JSON-LD rendering of Battery Twin Envelope documents of
+# format 0.2 (`battwin validate --shacl`, with the battwin[shacl] extra).
+#
+# They check the graph that `TwinEnvelope.to_jsonld()` gives with the context of
+# format 0.2, and leave the structure of the document to the JSON Schema. The
+# schema also checks how a time is written. An RDF tool may write the same time
+# in another way, so the shapes ask only for a valid xsd:dateTime with an offset.
+
+@prefix sh:      <http://www.w3.org/ns/shacl#> .
+@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix xsd:     <http://www.w3.org/2001/XMLSchema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+@prefix schema:  <https://schema.org/> .
+@prefix bte:     <https://w3id.org/battinfo/def/1004/> .
+
+[] a sh:NodeShape ;
+    sh:targetClass bte:TwinEnvelope ;
+    sh:property [
+        sh:path ( bte:identity schema:name ) ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:message "twin envelope identity must carry a schema:name (identity.label)" ;
+    ] .
+
+[] a sh:NodeShape ;
+    sh:targetSubjectsOf bte:stateOfCharge ;
+    sh:property [
+        sh:path bte:stateOfCharge ;
+        sh:datatype xsd:double ;
+        sh:minInclusive 0 ;
+        sh:maxInclusive 1 ;
+        sh:message "bte:stateOfCharge must be a number in [0, 1]" ;
+    ] .
+
+[] a sh:NodeShape ;
+    sh:targetSubjectsOf bte:stateOfChargeWindow ;
+    sh:property [
+        sh:path ( bte:stateOfChargeWindow [ sh:zeroOrMorePath rdf:rest ] rdf:first ) ;
+        sh:datatype xsd:double ;
+        sh:minInclusive 0 ;
+        sh:maxInclusive 1 ;
+        sh:message "bte:stateOfChargeWindow must hold numbers in [0, 1]" ;
+    ] .
+
+[] a sh:NodeShape ;
+    sh:targetSubjectsOf bte:stateOfHealth ;
+    sh:property [
+        sh:path bte:stateOfHealth ;
+        sh:datatype xsd:double ;
+        sh:minInclusive 0 ;
+        sh:maxInclusive 1.5 ;
+        sh:message "bte:stateOfHealth must be a number in [0, 1.5]" ;
+    ] .
+
+[] a sh:NodeShape ;
+    sh:targetSubjectsOf bte:energyThroughput ;
+    sh:property [
+        sh:path bte:energyThroughput ;
+        sh:datatype xsd:double ;
+        sh:minInclusive 0 ;
+        sh:message "bte:energyThroughput must be a non-negative number" ;
+    ] .
+
+[] a sh:NodeShape ;
+    sh:targetSubjectsOf bte:equivalentFullCycles ;
+    sh:property [
+        sh:path bte:equivalentFullCycles ;
+        sh:datatype xsd:double ;
+        sh:minInclusive 0 ;
+        sh:message "bte:equivalentFullCycles must be a non-negative number" ;
+    ] .
+
+[] a sh:NodeShape ;
+    sh:targetSubjectsOf bte:asOf, dcterms:created, bte:versionTimestamp ;
+    sh:property [
+        sh:path bte:asOf ;
+        sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-]\\d{2}:\\d{2})$" ;
+        sh:message "bte:asOf must be an xsd:dateTime with an offset" ;
+    ] ;
+    sh:property [
+        sh:path dcterms:created ;
+        sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-]\\d{2}:\\d{2})$" ;
+        sh:message "dcterms:created must be an xsd:dateTime with an offset" ;
+    ] ;
+    sh:property [
+        sh:path bte:versionTimestamp ;
+        sh:datatype xsd:dateTime ;
+        sh:pattern "(Z|[+-]\\d{2}:\\d{2})$" ;
+        sh:message "bte:versionTimestamp must be an xsd:dateTime with an offset" ;
+    ] .

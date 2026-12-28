@@ -81,7 +81,7 @@
     },
     {
       "name": "0.2/json-ld",
-      "document": "{\"@context\":\"https://w3id.org/battinfo/twin/context\",\"@type\":\"TwinEnvelope\",\"@id\":\"urn:example:twin\",\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
+      "document": "{\"@context\":\"https://w3id.org/battinfo/def/1004/0.2.0/context.jsonld\",\"@type\":\"TwinEnvelope\",\"@id\":\"urn:example:twin\",\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
       "canonical": "{\"bte_version\":\"0.2\",\"id\":\"urn:example:twin\",\"identity\":{\"label\":\"Example\"},\"provenance\":{\"created\":\"2026-01-01T00:00:00Z\"},\"version\":{\"number\":1,\"timestamp\":\"2026-01-01T00:00:00Z\"}}",
       "content_hash": "sha256:a41e866617eb0cb7f5a2b11c0f51f30c557a7e6e8717174aca52b50bcb972436"
     }

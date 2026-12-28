@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://w3id.org/battinfo/def/0000/0.2.0/twin-envelope.schema.json",
+  "$id": "https://w3id.org/battinfo/def/1004/0.2.0/twin-envelope.schema.json",
   "title": "Battery Twin Envelope",
   "description": "BTE 0.2: an immutable, exchangeable document composing identity, specification, models, state, and data links of a battery digital twin. A document is stored in its normal form: times in UTC with 'Z', no null fields, no empty lists.",
   "type": "object",

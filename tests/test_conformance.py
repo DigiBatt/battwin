@@ -125,7 +125,9 @@ def test_a_large_integer_is_named():
 
 
 def test_each_format_has_its_own_schema(capsys):
-    assert load_schema()["$id"] == "https://w3id.org/battinfo/twin/schema/0.2"
+    assert load_schema()["$id"] == (
+        "https://w3id.org/battinfo/def/1004/0.2.0/twin-envelope.schema.json"
+    )
     assert load_schema("0.1.0")["$id"] == "https://w3id.org/battinfo/twin/schema/0.1"
     with pytest.raises(ValueError, match="no schema"):
         load_schema("0.3")

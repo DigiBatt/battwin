@@ -328,13 +328,13 @@ class TwinEnvelope(_Section):
     def to_jsonld(self, context: str | dict[str, Any] | None = None) -> dict[str, Any]:
         """JSON-LD rendering: the plain document plus @context/@id/@type.
 
-        By default the packaged BTE context is inlined so the document stands
+        By default the packaged context of the twin's format is inlined so the document stands
         alone; pass a URL string to reference a hosted context instead.
         """
         if context is None:
             from .validate import load_context  # local import to avoid cycle
 
-            context = load_context()
+            context = load_context(self.bte_version)
         doc: dict[str, Any] = {"@context": context, "@id": self.id, "@type": "TwinEnvelope"}
         doc.update(self.to_dict())
         return doc

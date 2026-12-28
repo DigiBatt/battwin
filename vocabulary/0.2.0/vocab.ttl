@@ -1,10 +1,10 @@
 # Battery twin vocabulary, release 0.2.0
 # DRAFT, not released. Written by vocabulary/build.py in the battwin repository.
 #
-# The prefix 0000 stands for a number that has not been allocated.
+# Publisher: SINTEF, prefix 1004.
 # The labels of the EMMO terms are comments here, not statements about those terms.
 
-@prefix bte:     <https://w3id.org/battinfo/def/0000/> .
+@prefix bte:     <https://w3id.org/battinfo/def/1004/> .
 @prefix owl:     <http://www.w3.org/2002/07/owl#> .
 @prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
@@ -12,8 +12,8 @@
 @prefix dcterms: <http://purl.org/dc/terms/> .
 @prefix foaf:    <http://xmlns.com/foaf/0.1/> .
 
-<https://w3id.org/battinfo/def/0000> a owl:Ontology ;
-    owl:versionIRI <https://w3id.org/battinfo/def/0000/0.2.0> ;
+<https://w3id.org/battinfo/def/1004> a owl:Ontology ;
+    owl:versionIRI <https://w3id.org/battinfo/def/1004/0.2.0> ;
     owl:versionInfo "0.2.0" ;
     dcterms:title "Battery twin vocabulary"@en ;
     dcterms:description "Terms for the documents of the Battery Twin Envelope format, which describe a battery twin and link it to its records, models and data. Quantities are those of EMMO, which the terms name."@en ;
@@ -24,198 +24,198 @@
     dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> .
 
 bte:TwinEnvelope a owl:Class ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "twin envelope"@en ;
     skos:definition "The description of a battery twin by a document of the Battery Twin Envelope format."@en .
 
 bte:formatVersion a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "format version"@en ;
     skos:definition "The version of the Battery Twin Envelope format that a document declares."@en .
 
 bte:identity a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "identity"@en ;
     skos:definition "Links a twin envelope to the block that says which battery the twin describes."@en .
 
 bte:specification a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "specification"@en ;
     skos:definition "Links a twin envelope to the block that describes the design of the battery."@en .
 
 bte:modelBinding a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "model binding"@en ;
     skos:definition "Links a twin envelope to a block that attaches a model or parameter set to the twin."@en .
 
 bte:state a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "state"@en ;
     skos:definition "Links a twin envelope to the latest estimate of the state of the battery."@en .
 
 bte:dataLink a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "data link"@en ;
     skos:definition "Links a twin envelope to a block that points to data about the battery."@en .
 
 bte:provenance a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "provenance"@en ;
     skos:definition "Links a twin envelope to the block that says how the twin was made."@en .
 
 bte:extensions a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:range rdf:JSON ;
     rdfs:label "extensions"@en ;
     skos:definition "Facts that the format does not define, as one JSON object with namespaced keys."@en .
 
 bte:version a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "version"@en ;
     skos:definition "Links a twin envelope to the block that places the document in the chain of versions of the twin."@en .
 
 bte:batteryRecord a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "battery record"@en ;
     skos:definition "Links the identity of a twin to the BattINFO record of the individual battery."@en .
 
 bte:passportIdentifier a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "passport identifier"@en ;
     skos:definition "The identifier of the digital product passport of the battery."@en .
 
 bte:specificationRecord a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "specification record"@en ;
     skos:definition "Links the specification of a twin to the BattINFO record of the battery's design."@en .
 
 bte:nominalCapacity a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_8abde9d0_84f6_4b4f_a87e_86028a397100> ;    # NominalCapacity
     rdfs:label "nominal capacity"@en ;
     skos:definition "The nominal capacity of the battery as the specification of a twin states it, in ampere hours."@en .
 
 bte:nominalVoltage a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_639b844a_e801_436b_985d_28926129ead6> ;    # NominalVoltage
     rdfs:label "nominal voltage"@en ;
     skos:definition "The nominal voltage of the battery as the specification of a twin states it, in volts."@en .
 
 bte:modelDocument a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "model document"@en ;
     skos:definition "Links a model binding to the document that holds the model or its parameters."@en .
 
 bte:embeddedModelDocument a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:range rdf:JSON ;
     rdfs:label "embedded model document"@en ;
     skos:definition "The document that holds the model or its parameters, embedded in the model binding as JSON."@en .
 
 bte:solverHint a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "solver hint"@en ;
     skos:definition "The name of a solver that is known to run the model. It binds nobody."@en .
 
 bte:validityWindow a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "validity window"@en ;
     skos:definition "Links a model binding to the operating range within which the model is considered valid."@en .
 
 bte:temperatureWindow a rdf:Property ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:range rdf:List ;
     skos:broadMatch <https://w3id.org/emmo#EMMO_66bc9029_f473_45ff_bab9_c3509ff37a22> ;    # CelsiusTemperature
     rdfs:label "temperature window"@en ;
     skos:definition "The lowest and the highest temperature at which a model is considered valid, in degrees Celsius, as a list in that order."@en .
 
 bte:stateOfChargeWindow a rdf:Property ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:range rdf:List ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_8b2aaa50_bbe1_45da_8778_8898326246a2> ;    # StateOfCharge
     rdfs:label "state of charge window"@en ;
     skos:definition "The lowest and the highest state of charge at which a model is considered valid, as fractions of one, as a list in that order."@en .
 
 bte:asOf a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "as of"@en ;
     skos:definition "The time at which the estimated state held."@en .
 
 bte:stateOfCharge a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_8b2aaa50_bbe1_45da_8778_8898326246a2> ;    # StateOfCharge
     rdfs:label "state of charge"@en ;
     skos:definition "The estimated state of charge of the battery, as a fraction of one."@en .
 
 bte:stateOfHealth a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_a7a4614f_2426_46f3_8475_cda4a9fabfce> ;    # StateOfHealth
     rdfs:label "state of health"@en ;
     skos:scopeNote "The format does not say whether capacity, resistance or another measure is meant. The estimation method can."@en ;
     skos:definition "The estimated state of health of the battery, as a fraction of one. Values above one are possible."@en .
 
 bte:cycleCount a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_5766a819_c319_48ba_ab9a_ce3bd8fedee8> ;    # CycleIndex
     rdfs:label "cycle count"@en ;
     skos:definition "The number of charge-discharge cycles the battery has gone through in its life."@en .
 
 bte:internalResistance a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_9bf40017_3f58_4030_ada7_cb37a3dfda2d> ;    # InternalResistance
     rdfs:label "internal resistance"@en ;
     skos:scopeNote "The format does not say whether a direct-current or an alternating-current resistance is meant."@en ;
     skos:definition "The estimated internal resistance of the battery, in ohms."@en .
 
 bte:energyThroughput a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     skos:broadMatch <https://w3id.org/emmo/domain/electrochemistry#electrochemistry_0f986d97_445f_4075_a5ce_ddde598a47a9> ;    # TotalEnergy
     rdfs:label "energy throughput"@en ;
     skos:scopeNote "The format does not say whether charged and discharged energy are both counted."@en ;
     skos:definition "The energy that has passed through the battery in its life, in kilowatt hours."@en .
 
 bte:equivalentFullCycles a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "equivalent full cycles"@en ;
     skos:scopeNote "EMMO has no quantity for this. The format does not say which capacity or energy one full cycle stands for."@en ;
     skos:definition "The use of the battery in its life, expressed as a number of full cycles. It can be a fraction."@en .
 
 bte:estimationMethod a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "estimation method"@en ;
     skos:definition "How the state was estimated, as text."@en .
 
 bte:dataLocation a owl:ObjectProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "data location"@en ;
     skos:definition "Links a data link to the dataset, file or feed it points to."@en .
 
 bte:dataRole a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "data role"@en ;
     skos:definition "What the data are to the twin, as text, such as cycling or reference data."@en .
 
 bte:tool a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "tool"@en ;
     skos:definition "The name, and possibly the version, of the software that wrote the twin."@en .
 
 bte:versionNumber a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "version number"@en ;
     skos:definition "The position of the document in the chain of versions of the twin, counted from one."@en .
 
 bte:previousVersionHash a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "previous version hash"@en ;
     skos:definition "The content hash of the version before this one."@en .
 
 bte:changedSection a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "changed section"@en ;
     skos:definition "The name of a section that differs from the version before."@en .
 
 bte:versionTimestamp a owl:DatatypeProperty ;
-    rdfs:isDefinedBy <https://w3id.org/battinfo/def/0000> ;
+    rdfs:isDefinedBy <https://w3id.org/battinfo/def/1004> ;
     rdfs:label "version timestamp"@en ;
     skos:definition "The time at which the version was issued."@en .

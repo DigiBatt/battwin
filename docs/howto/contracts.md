@@ -15,8 +15,10 @@ Or take them straight from the package source:
 
 - JSON Schema (Draft 2020-12) of format 0.2: [`src/battwin/schemas/twin-envelope-0.2.schema.json`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/schemas/twin-envelope-0.2.schema.json)
 - JSON Schema of format 0.1: [`src/battwin/schemas/twin-envelope.schema.json`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/schemas/twin-envelope.schema.json), also printed by `battwin schema --bte-version 0.1`
-- JSON-LD context: [`src/battwin/context/twin-envelope.context.jsonld`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/context/twin-envelope.context.jsonld)
-- SHACL shapes: [`src/battwin/shapes/twin-envelope.shapes.ttl`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/shapes/twin-envelope.shapes.ttl)
+- JSON-LD context of format 0.2: [`src/battwin/context/twin-envelope-0.2.context.jsonld`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/context/twin-envelope-0.2.context.jsonld)
+- JSON-LD context of format 0.1: [`src/battwin/context/twin-envelope.context.jsonld`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/context/twin-envelope.context.jsonld)
+- SHACL shapes of format 0.2: [`src/battwin/shapes/twin-envelope-0.2.shapes.ttl`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/shapes/twin-envelope-0.2.shapes.ttl)
+- SHACL shapes of format 0.1: [`src/battwin/shapes/twin-envelope.shapes.ttl`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/shapes/twin-envelope.shapes.ttl)
 - ECM-PS JSON Schema: [`src/battwin/schemas/ecm-params.schema.json`](https://github.com/DigiBatt/battwin/blob/main/src/battwin/schemas/ecm-params.schema.json)
 
 ## What schema validation alone gives you

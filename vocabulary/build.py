@@ -1,15 +1,14 @@
 """Write the draft of the twin vocabulary: vocab.ttl, context.jsonld and the JSON Schema.
 
-    python vocabulary/build.py [--prefix 0000] [--out DIR]
+    python vocabulary/build.py
 
-The files follow the rules for publisher vocabularies in BattINFO's def/README.md. The prefix
-0000 stands for a number that has not been allocated. FIELDS is the single source of the terms
-and of the context, so the two cannot disagree. Release 0.2.0 belongs to format 0.2.
+The files follow the rules for publisher vocabularies in BattINFO's def/README.md. FIELDS is the
+single source of the terms and of the context, so the two cannot disagree. Release 0.2.0 belongs
+to format 0.2. The package holds a copy of the context, and the schema is the package's.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -17,8 +16,9 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 SCHEMA = HERE.parent / "src" / "battwin" / "schemas" / "twin-envelope-0.2.schema.json"
+CONTEXT = HERE.parent / "src" / "battwin" / "context" / "twin-envelope-0.2.context.jsonld"
 RELEASE = "0.2.0"
-PLACEHOLDER = "0000"
+ONTOLOGY = "https://w3id.org/battinfo/def/1004"
 
 PREFIXES = {
     "schema": "https://schema.org/",
@@ -190,7 +190,7 @@ def own(field: Field) -> bool:
     return bool(field.term) and ":" not in field.term
 
 
-def context(space: str) -> dict[str, Any]:
+def context() -> dict[str, Any]:
     """The JSON-LD context. Each block has a context of its own, which hides the keys around it."""
     blocks = {f"{f.block}.{f.key}".lstrip(".") for f in FIELDS} & {f.block for f in FIELDS}
 
@@ -219,22 +219,20 @@ def context(space: str) -> dict[str, Any]:
             found[field.key] = entry if len(entry) > 1 else entry["@id"]
         return found
 
-    head = {"@version": 1.1, "bte": space, **PREFIXES, "TwinEnvelope": "bte:TwinEnvelope"}
+    head = {"@version": 1.1, "bte": f"{ONTOLOGY}/", **PREFIXES, "TwinEnvelope": "bte:TwinEnvelope"}
     return {"@context": {**head, **block_terms("")}}
 
 
-def vocabulary(ontology: str) -> str:
+def vocabulary() -> str:
     """The vocabulary in Turtle."""
     lines = [
         f"# Battery twin vocabulary, release {RELEASE}",
         "# DRAFT, not released. Written by vocabulary/build.py in the battwin repository.",
         "#",
-        f"# The prefix {PLACEHOLDER} stands for a number that has not been allocated."
-        if ontology.endswith(PLACEHOLDER)
-        else f"# Publisher: SINTEF, prefix {ontology.rsplit('/', 1)[1]}.",
+        "# Publisher: SINTEF, prefix 1004.",
         "# The labels of the EMMO terms are comments here, not statements about those terms.",
         "",
-        f"@prefix bte:     <{ontology}/> .",
+        f"@prefix bte:     <{ONTOLOGY}/> .",
         "@prefix owl:     <http://www.w3.org/2002/07/owl#> .",
         "@prefix rdf:     <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .",
         "@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .",
@@ -242,8 +240,8 @@ def vocabulary(ontology: str) -> str:
         "@prefix dcterms: <http://purl.org/dc/terms/> .",
         "@prefix foaf:    <http://xmlns.com/foaf/0.1/> .",
         "",
-        f"<{ontology}> a owl:Ontology ;",
-        f"    owl:versionIRI <{ontology}/{RELEASE}> ;",
+        f"<{ONTOLOGY}> a owl:Ontology ;",
+        f"    owl:versionIRI <{ONTOLOGY}/{RELEASE}> ;",
         f'    owl:versionInfo "{RELEASE}" ;',
         '    dcterms:title "Battery twin vocabulary"@en ;',
         '    dcterms:description "Terms for the documents of the Battery Twin Envelope format, '
@@ -256,7 +254,7 @@ def vocabulary(ontology: str) -> str:
         "    dcterms:license <https://www.apache.org/licenses/LICENSE-2.0> .",
         "",
         "bte:TwinEnvelope a owl:Class ;",
-        f"    rdfs:isDefinedBy <{ontology}> ;",
+        f"    rdfs:isDefinedBy <{ONTOLOGY}> ;",
         '    rdfs:label "twin envelope"@en ;',
         '    skos:definition "The description of a battery twin by a document of the Battery Twin '
         'Envelope format."@en .',
@@ -268,7 +266,7 @@ def vocabulary(ontology: str) -> str:
             kind = "rdf:Property"
         else:
             kind = "owl:ObjectProperty" if is_block or field.kind == IRI else "owl:DatatypeProperty"
-        lines += ["", f"bte:{field.term} a {kind} ;", f"    rdfs:isDefinedBy <{ontology}> ;"]
+        lines += ["", f"bte:{field.term} a {kind} ;", f"    rdfs:isDefinedBy <{ONTOLOGY}> ;"]
         if field.kind == JSON:
             lines.append("    rdfs:range rdf:JSON ;")
         if field.kind == LIST:
@@ -283,26 +281,22 @@ def vocabulary(ontology: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def files(prefix: str = PLACEHOLDER) -> dict[str, str]:
+def files() -> dict[str, str]:
     """The files of the release, by name."""
-    ontology = f"https://w3id.org/battinfo/def/{prefix}"
-    schema = json.loads(SCHEMA.read_text("utf-8"))
-    schema["$id"] = f"{ontology}/{RELEASE}/twin-envelope.schema.json"
     return {
-        "vocab.ttl": vocabulary(ontology),
-        "context.jsonld": json.dumps(context(f"{ontology}/"), indent=2) + "\n",
-        "twin-envelope.schema.json": json.dumps(schema, indent=2, ensure_ascii=False) + "\n",
+        "vocab.ttl": vocabulary(),
+        "context.jsonld": json.dumps(context(), indent=2) + "\n",
+        "twin-envelope.schema.json": SCHEMA.read_text("utf-8"),
     }
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--prefix", default=PLACEHOLDER)
-    parser.add_argument("--out", type=Path, default=HERE / RELEASE)
-    args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
-    for name, text in files(args.prefix).items():
-        (args.out / name).write_text(text, encoding="utf-8", newline="\n")
+    folder = HERE / RELEASE
+    folder.mkdir(parents=True, exist_ok=True)
+    written = files()
+    for name, text in written.items():
+        (folder / name).write_text(text, encoding="utf-8", newline="\n")
+    CONTEXT.write_text(written["context.jsonld"], encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

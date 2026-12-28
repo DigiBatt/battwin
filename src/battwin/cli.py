@@ -14,7 +14,7 @@ from pathlib import Path
 from . import __version__
 from .envelope import BTE_VERSION, new_envelope
 from .io import load, save
-from .validate import SCHEMA_RESOURCES, load_context, load_schema, validate_file
+from .validate import CONTEXT_RESOURCES, SCHEMA_RESOURCES, load_context, load_schema, validate_file
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
@@ -37,7 +37,7 @@ def _cmd_schema(args: argparse.Namespace) -> int:
 
 
 def _cmd_context(args: argparse.Namespace) -> int:
-    print(json.dumps({"@context": load_context()}, indent=2))
+    print(json.dumps({"@context": load_context(args.bte_version)}, indent=2))
     return 0
 
 
@@ -144,6 +144,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_cmd_schema)
 
     p = sub.add_parser("context", help="print the packaged BTE JSON-LD context")
+    p.add_argument(
+        "--bte-version",
+        choices=sorted(CONTEXT_RESOURCES),
+        default=BTE_VERSION,
+        help="format version",
+    )
     p.set_defaults(func=_cmd_context)
 
     p = sub.add_parser("show", help="print a human summary of an envelope")

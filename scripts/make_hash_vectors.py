@@ -42,7 +42,7 @@ VALID = {
     + '"provenance":{"created":"2026-01-01T02:00:00.500+02:00"},'
     + '"version":{"number":1,"timestamp":"2026-01-01T00:00:00"}}',
     **{f"0.2/{name}": HEAD_0_2 + content + TAIL for name, content in CONTENT.items()},
-    "0.2/json-ld": '{"@context":"https://w3id.org/battinfo/twin/context","@type":"TwinEnvelope",'
+    "0.2/json-ld": '{"@context":"https://w3id.org/battinfo/def/1004/0.2.0/context.jsonld","@type":"TwinEnvelope",'
     + '"@id":"urn:example:twin",'
     + (HEAD_0_2 + TAIL)[1:],
 }
