@@ -13,6 +13,18 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 - `next_version(bte_version="0.2")` continues a twin of format 0.1 in 0.2. Without it a twin keeps its format.
 - `conformance/hash-vectors.json`: documents with their hashes, and documents that have to be refused.
 - `load_schema(version)` and `battwin schema --bte-version`.
+
+### Changed
+
+- `pull` and `envelope_from_battinfo` store the address that a record states as its own, for the cell, its specification, datasets and parameter sets. A cell pulled by its older address gets the same stored address as one pulled by `/id/1001/`. Addresses in existing twins are not changed.
+- New twins declare BTE 0.2, which battwin 0.6 and older cannot read. `load_schema()` returns the schema of 0.2.
+- Format 0.2 has no `state_history`. Earlier states are in the earlier versions of a twin.
+- A JSON file in which an object repeats a key is refused.
+
+## [0.6.0] - 2026-12-28
+
+### Added
+
 - `battwin[ecm]` installs PyBaMM 26.3 or newer for equivalent-circuit models. Running a BPX set still needs `battwin[sim]`, and says so when PyBaMM is too old or `bpx` is missing.
 - `read_bdf` and `load_dataset` read gzip files, up to 200 MB unpacked.
 
@@ -25,10 +37,6 @@ The format is based on Keep a Changelog and this project follows Semantic Versio
 
 ### Changed
 
-- `pull` and `envelope_from_battinfo` store the address that a record states as its own, for the cell, its specification, datasets and parameter sets. A cell pulled by its older address gets the same stored address as one pulled by `/id/1001/`. Addresses in existing twins are not changed.
-- New twins declare BTE 0.2, which battwin 0.6 and older cannot read. `load_schema()` returns the schema of 0.2.
-- Format 0.2 has no `state_history`. Earlier states are in the earlier versions of a twin.
-- A JSON file in which an object repeats a key is refused.
 - PyBaMM's telemetry is off when battwin imports PyBaMM, unless `PYBAMM_DISABLE_TELEMETRY` is already set.
 - `simulate` fetches a model from the web only if its host is in the new argument `allow_hosts`, for example `simulate(twin, steps, allow_hosts=["w3id.org"])`, and reads a model file only inside `base_dir`.
 - Files and records named by a record, and redirects, are not followed from a public address to one on a private network. A registry on your own network still works.
