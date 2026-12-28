@@ -23,12 +23,14 @@ publisher key.
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import io
 import json
 import math
 import re
 import urllib.error
+import zlib
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -76,28 +78,79 @@ _MAX_LOAD_BYTES = 200 * 1024 * 1024
 #: The same limit for Parquet, which can pack a file of that size into a few MB.
 _MAX_LOAD_VALUES = 50_000_000
 
-#: The unit of a BDF label ("Test Time / s") -> how its machine-readable name spells it.
-#: Units that are missing here (Ah, Wh, ohm, Pa) are only written in lower case.
-_BDF_UNITS = {
+#: The unit of a column label ("Test Time / s") -> how its machine-readable name spells it.
+#: Units that are missing here (Ah, Wh, ohm, Pa) are only written in lower case. The case
+#: counts where it tells milli from mega.
+_UNIT_NAMES = {
     "1": "",
     "s": "second",
     "ms": "millisecond",
-    "v": "volt",
-    "mv": "millivolt",
-    "a": "ampere",
-    "ma": "milliampere",
-    "w": "watt",
-    "hz": "hertz",
+    "min": "minute",
+    "h": "hour",
+    "V": "volt",
+    "mV": "millivolt",
+    "kV": "kilovolt",
+    "A": "ampere",
+    "mA": "milliampere",
+    "kA": "kiloampere",
+    "W": "watt",
+    "mW": "milliwatt",
+    "kW": "kilowatt",
+    "MW": "megawatt",
+    "mAh": "milliampere_hour",
+    "mWh": "milliwatt_hour",
+    "kWh": "kilowatt_hour",
+    "MWh": "megawatt_hour",
+    "mohm": "milliohm",
+    "mOhm": "milliohm",
+    "Hz": "hertz",
+    "mHz": "millihertz",
+    "kHz": "kilohertz",
     "deg": "degree",
-    "degc": "celsius",
+    "degC": "celsius",
+    "K": "kelvin",
+    "kPa": "kilopascal",
+    "MPa": "megapascal",
+    "bar": "bar",
+    "%": "percent",
+}
+#: The same without regard to case, for units where it does not matter.
+_UNIT_NAMES_ANY_CASE = {
+    unit.lower(): name
+    for unit, name in _UNIT_NAMES.items()
+    if not name.startswith(("milli", "mega"))
 }
 
-#: Endings of columns given in thousandths of the BDF unit -> the BDF ending.
-_MILLI_UNITS = {
-    "_millisecond": "_second",
-    "_millivolt": "_volt",
-    "_milliampere": "_ampere",
+#: Ending of a column in a unit BDF does not use -> the BDF ending, the factor and the offset.
+#: BDF has one unit for each kind of quantity, so the ending decides. Longer endings that
+#: contain a shorter one come first.
+_CONVERSIONS: dict[str, tuple[str, float, float]] = {
+    "_milliampere_hour": ("_ah", 1e-3, 0.0),
+    "_ampere_hour": ("_ah", 1.0, 0.0),
+    "_milliwatt_hour": ("_wh", 1e-3, 0.0),
+    "_kilowatt_hour": ("_wh", 1e3, 0.0),
+    "_megawatt_hour": ("_wh", 1e6, 0.0),
+    "_watt_hour": ("_wh", 1.0, 0.0),
+    "_millisecond": ("_second", 1e-3, 0.0),
+    "_minute": ("_second", 60.0, 0.0),
+    "_hour": ("_second", 3600.0, 0.0),
+    "_millivolt": ("_volt", 1e-3, 0.0),
+    "_kilovolt": ("_volt", 1e3, 0.0),
+    "_milliampere": ("_ampere", 1e-3, 0.0),
+    "_kiloampere": ("_ampere", 1e3, 0.0),
+    "_milliwatt": ("_watt", 1e-3, 0.0),
+    "_kilowatt": ("_watt", 1e3, 0.0),
+    "_megawatt": ("_watt", 1e6, 0.0),
+    "_milliohm": ("_ohm", 1e-3, 0.0),
+    "_millihertz": ("_hertz", 1e-3, 0.0),
+    "_kilohertz": ("_hertz", 1e3, 0.0),
+    "_kelvin": ("_celsius", 1.0, -273.15),
+    "_kilopascal": ("_pa", 1e3, 0.0),
+    "_megapascal": ("_pa", 1e6, 0.0),
+    "_bar": ("_pa", 1e5, 0.0),
+    "_percent": ("", 1e-2, 0.0),
 }
+_TEMPERATURE = re.compile(r"(?:^|_)temperature(?:_t\d+)?_kelvin$")
 
 
 @dataclass(frozen=True)
@@ -294,15 +347,20 @@ def _path_of(file: DataFile) -> str:
     return path.removesuffix("/content")
 
 
+def _series_path_of(file: DataFile) -> str:
+    """The same without ``.gz``, since a time series is unpacked when it is read."""
+    return _path_of(file).removesuffix(".gz")
+
+
 def _time_series(files: Iterable[DataFile]) -> DataFile | None:
     """The BDF file of a dataset: by role first, then by name."""
     usable = [f for f in files if f.role not in _OTHER_ROLES]
     for role in _BDF_ROLES:
         for file in usable:
-            if file.role == role and _path_of(file).endswith((".csv", ".parquet")):
+            if file.role == role and _series_path_of(file).endswith((".csv", ".parquet")):
                 return file
     for file in usable:
-        if _path_of(file).endswith((".bdf.csv", ".bdf.parquet", ".bdf")):
+        if _series_path_of(file).endswith((".bdf.csv", ".bdf.parquet", ".bdf")):
             return file
     return None
 
@@ -399,7 +457,7 @@ def load_dataset(
     :func:`fetch_dataset`.
     """
     file = _series_file(iri, fetch)
-    if _path_of(file).endswith(".parquet"):
+    if _series_path_of(file).endswith(".parquet"):
         _require_pyarrow()  # before the download rather than after it
     return _parse_bdf(_checked(file, download, _MAX_LOAD_BYTES))
 
@@ -425,16 +483,34 @@ def load_parameters(
 
 
 def read_bdf(path: str | Path) -> dict[str, list[float]]:
-    """Read a BDF file, CSV or Parquet, as columns under their machine-readable BDF names.
+    """Read a BDF file, CSV or Parquet, also gzipped, as columns under their machine-readable BDF names.
 
     Columns that hold anything but numbers are left out, so instrument text
     (step labels, states) does not get in the way of the numeric ones. Columns
-    in milliseconds, millivolts or milliamperes are converted to the BDF unit.
+    in other units, such as mAh, kW, hours or kelvin, are converted to the BDF
+    unit, and percentages to fractions.
     """
     return _parse_bdf(Path(path).read_bytes())
 
 
+def _unpacked(body: bytes) -> bytes:
+    """``body`` without its gzip compression, up to the size :func:`load_dataset` reads."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+            content = stream.read(_MAX_LOAD_BYTES + 1)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError(f"the gzip file is damaged: {exc}") from exc
+    if len(content) > _MAX_LOAD_BYTES:
+        raise ValueError(
+            f"the gzip file holds more than {_MAX_LOAD_BYTES // 1024**2} MB, too much to load at "
+            "once; unpack it and read the part you need"
+        )
+    return content
+
+
 def _parse_bdf(body: bytes) -> dict[str, list[float]]:
+    if body[:2] == b"\x1f\x8b":
+        body = _unpacked(body)
     columns = _parquet_columns(body) if body[:4] == b"PAR1" else _csv_columns(body)
     if columns and not any(columns.values()):
         raise ValueError("the BDF file has no data rows")
@@ -443,21 +519,39 @@ def _parse_bdf(body: bytes) -> dict[str, list[float]]:
         n for n in ("test_time_second", "voltage_volt", "current_ampere") if n not in columns
     ]
     if missing:
-        raise ValueError(f"not a BDF time series: no numeric column for {', '.join(missing)}")
+        quantities = {name.rpartition("_")[0] for name in missing}
+        near = [
+            name
+            for name in columns
+            if name.startswith(tuple(f"{quantity}_" for quantity in quantities))
+        ]
+        raise ValueError(
+            f"not a BDF time series: no numeric column for {', '.join(missing)}"
+            + (f" (there is {', '.join(near)}, which is not converted)" if near else "")
+        )
     return columns
 
 
 def _in_bdf_units(columns: dict[str, list[float]]) -> dict[str, list[float]]:
-    """``columns`` with those in milli-units converted, unless the BDF unit is there too."""
+    """``columns`` converted to the units of BDF, unless a column in that unit is there too."""
     converted: dict[str, list[float]] = {}
     for name, values in columns.items():
-        for ending, unit in _MILLI_UNITS.items():
+        for ending, (unit, factor, offset) in _CONVERSIONS.items():
+            if not name.endswith(ending):
+                continue
+            if offset and not _TEMPERATURE.search(name):
+                break  # a difference of temperatures has no offset
             target = name.removesuffix(ending) + unit
-            if name.endswith(ending) and target not in columns:
-                name, values = target, [value / 1000 for value in values]
-                break
+            if target not in columns and target not in converted:
+                name, values = target, [_convert(value, factor, offset) for value in values]
+            break
         converted[name] = values
     return converted
+
+
+def _convert(value: float, factor: float, offset: float) -> float:
+    # Dividing by 1000 is exact where multiplying by 0.001 is not.
+    return value / round(1 / factor) if factor < 1 else value * factor + offset
 
 
 def _parquet_columns(body: bytes) -> dict[str, list[float]]:
@@ -511,11 +605,12 @@ def _csv_columns(body: bytes) -> dict[str, list[float]]:
 
 def _bdf_name(label: str) -> str:
     """The machine-readable BDF name of a column label; such a name is returned as it is."""
-    key = " ".join(label.strip().lower().replace("°c", "degc").split())
-    quantity, slash, unit = key.rpartition(" / ")
+    text = " ".join(label.strip().replace("°C", "degC").replace("°c", "degC").split())
+    quantity, slash, unit = text.rpartition(" / ")
     if slash:
-        key = f"{quantity} {_BDF_UNITS.get(unit, unit)}"
-    name = re.sub(r"[^0-9a-z]+", "_", key).strip("_")
+        spelled = _UNIT_NAMES.get(unit, _UNIT_NAMES_ANY_CASE.get(unit.lower(), unit))
+        text = f"{quantity} {spelled}"
+    name = re.sub(r"[^0-9a-z]+", "_", text.lower()).strip("_")
     # An older label of the first temperature channel.
     return "temperature_t1_celsius" if name == "surface_temperature_t1_celsius" else name
 

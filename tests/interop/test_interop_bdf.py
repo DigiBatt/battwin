@@ -41,7 +41,7 @@ UNIT_VARIANTS = [
 ]
 
 
-def _file(path: Path, label: str, values: tuple[float, float]) -> Path:
+def _file(path: Path, label: str, values: tuple[object, object]) -> Path:
     text = CSV.format(label=f",{label}", first=f",{values[0]}", second=f",{values[1]}")
     path.write_text(text, encoding="utf-8")
     return path
@@ -104,15 +104,12 @@ def simulated() -> dict[str, list[float]]:
 
 
 @needs_pybamm
-@pytest.mark.xfail(raises=KeyError, reason="the step number is written as step_index")
 def test_the_step_of_the_program_is_the_step_id(simulated):
     assert sorted(set(simulated["step_id"])) == [1, 2]
 
 
 @needs_pybamm
 @needs_batterydf
-@pytest.mark.xfail(raises=AssertionError, reason="batterydf reads step_index as a row counter")
-@pytest.mark.filterwarnings("ignore:Legacy BDF column labels")
 def test_batterydf_reads_a_simulation_under_the_same_names(simulated, tmp_path):
     read = _through_batterydf(write_bdf(simulated, tmp_path / "run.bdf.csv"))
     written = {name: values for name, values in simulated.items() if name in QUANTITIES}
@@ -128,27 +125,54 @@ def test_batterydf_converts_the_unit(tmp_path, label, values, name, expected):
     assert read[name] == pytest.approx(expected)
 
 
-@pytest.mark.xfail(raises=KeyError, reason="only time, voltage and current are converted")
 @pytest.mark.parametrize(("label", "values", "name", "expected"), UNIT_VARIANTS)
 def test_battwin_converts_the_unit(tmp_path, label, values, name, expected):
     read = read_bdf(_file(tmp_path / "x.bdf.csv", label, values))
     assert read[name] == pytest.approx(expected)
 
 
-@pytest.mark.xfail(raises=AssertionError, reason="a percentage is read as a fraction")
 def test_a_state_of_charge_in_percent_is_not_taken_for_a_fraction(tmp_path):
     read = read_bdf(_file(tmp_path / "x.bdf.csv", "State of Charge / %", (100, 99)))
-    assert read.get("state_of_charge", [1.0, 0.99]) == pytest.approx([1.0, 0.99])
+    assert read["state_of_charge"] == pytest.approx([1.0, 0.99])
 
 
-@pytest.mark.xfail(raises=(csv.Error, ValueError), reason="gzip files are not unpacked")
+def test_milli_and_mega_are_told_apart(tmp_path):
+    small = read_bdf(_file(tmp_path / "small.bdf.csv", "Power / mW", (1, 2)))
+    large = read_bdf(_file(tmp_path / "large.bdf.csv", "Power / MW", (1, 2)))
+    assert (small["power_watt"], large["power_watt"]) == ([0.001, 0.002], [1e6, 2e6])
+
+
+def test_a_unit_that_is_not_known_is_not_guessed(tmp_path):
+    path = _file(tmp_path / "x.bdf.csv", "Power / MJ", (1, 2))
+    assert read_bdf(path)["power_mj"] == [1, 2]
+    path.write_text(path.read_text().replace("Voltage / V", "Voltage / MV"))
+    with pytest.raises(ValueError, match="there is voltage_mv, which is not converted"):
+        read_bdf(path)
+
+
+def test_a_temperature_difference_gets_no_offset(tmp_path):
+    read = read_bdf(_file(tmp_path / "x.bdf.csv", "Temperature Rise / K", (1, 2)))
+    assert read["temperature_rise_kelvin"] == [1, 2]
+
+
+def test_a_unit_written_out_in_full_is_converted(tmp_path):
+    header = "charging_capacity_ampere_hour,charging_energy_watt_hour"
+    read = read_bdf(_file(tmp_path / "x.bdf.csv", header, ("1,2", "3,4")))
+    assert (read["charging_capacity_ah"], read["charging_energy_wh"]) == ([1, 3], [2, 4])
+
+
+def test_two_columns_of_one_quantity_are_both_kept(tmp_path):
+    path = _file(tmp_path / "x.bdf.csv", "Step Time / min,Step Time / h", ("1,2", "3,4"))
+    read = read_bdf(path)
+    assert (read["step_time_second"], read["step_time_hour"]) == ([60, 180], [2, 4])
+
+
 def test_a_compressed_file_is_read(tmp_path):
     path = tmp_path / "x.bdf.csv.gz"
     path.write_bytes(gzip.compress(CSV.format(label="", first="", second="").encode()))
     assert read_bdf(path)["voltage_volt"] == [4.1, 4.0]
 
 
-@pytest.mark.xfail(raises=ValueError, reason="a .csv.gz file is not taken for a time series")
 def test_a_compressed_file_of_a_dataset_is_found():
     url = "https://files.example.org/rate.bdf.csv.gz"
     record = {"distributions": [{"access_url": url, "role": "processed"}]}
@@ -159,6 +183,18 @@ def test_a_compressed_file_of_a_dataset_is_found():
         download=lambda address: body,
     )
     assert read["voltage_volt"] == [4.1, 4.0]
+
+
+def test_a_compressed_file_that_is_too_large_or_damaged_is_refused(tmp_path, monkeypatch):
+    path = tmp_path / "x.bdf.csv.gz"
+    body = gzip.compress(CSV.format(label="", first="", second="").encode())
+    path.write_bytes(body[:-10])
+    with pytest.raises(ValueError, match="damaged"):
+        read_bdf(path)
+    path.write_bytes(body)
+    monkeypatch.setattr("battwin.genome._MAX_LOAD_BYTES", 20)
+    with pytest.raises(ValueError, match="too much to load"):
+        read_bdf(path)
 
 
 def test_the_neighbouring_packages_are_installed():

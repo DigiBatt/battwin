@@ -402,7 +402,11 @@ def simulate(
     if binding.kind == "bpx":
         pybamm_model, values, label = _bpx_model(pybamm, document, ambient_celsius, warnings)
         solve_options["initial_soc"] = initial_soc
-        points = {"x_n": 20, "x_s": 20, "x_p": 20, "r_n": 30, "r_p": 30, **(var_pts or {})}
+        points = {"x_n": 20, "x_s": 20, "x_p": 20, "r_n": 30, "r_p": 30}
+        for radius, phases in zip(("r_n", "r_p"), _phases(document)):
+            if phases == "2":  # a mesh for the particles of each material
+                points |= {f"{radius}_prim": 30, f"{radius}_sec": 30}
+        points |= var_pts or {}
         voltage, temperature, soc = "Voltage [V]", None, None
     else:
         build = build_thevenin(document, initial_soc=initial_soc, ambient_celsius=ambient_celsius)
@@ -471,7 +475,7 @@ def simulate(
         "current_ampere": [-float(v) for v in solution["Current [A]"].entries],
     }
     if steps is not None:
-        columns["step_index"] = _step_index(solution, ran.numbers, columns["test_time_second"])
+        columns["step_id"] = _step_ids(solution, ran.numbers, columns["test_time_second"])
     if soc is not None:
         columns["state_of_charge"] = [float(v) for v in solution[soc].entries]
     if temperature is not None:
@@ -479,7 +483,7 @@ def simulate(
     limits = document["Parameterisation"]["Cell"]
     lower = float(limits["Lower voltage cut-off [V]"])
     upper = float(limits["Upper voltage cut-off [V]"])
-    numbers = columns.get("step_index", [])
+    numbers = columns.get("step_id", [])
     slack = _slack(steps or [], numbers, lower, upper)
     kept = _within_limits(columns["voltage_volt"], lower, upper, slack)
     if kept < len(columns["voltage_volt"]):
@@ -584,21 +588,35 @@ def _bpx_model(
     """The PyBaMM model and parameter values of a BPX document, isothermal."""
     # A copy, because it is completed below and PyBaMM rewrites what it is given.
     document = json.loads(json.dumps(document))
+    for section in ("Parameterisation", "State", "Validation"):
+        _check_functions(document.get(section, {}), section)
     header = document.get("Header", {}).get("Model", "DFN")
     parameterisation = document.get("Parameterisation", {})
+    if "Electrolyte" not in parameterisation:
+        raise ValueError(
+            f"the BPX set for model {header!r} has no electrolyte; PyBaMM cannot read such a set"
+        )
     entropic = "Entropic change coefficient [V.K-1]"
     unstated = []
     for name in ("Negative electrode", "Positive electrode"):
-        electrode = parameterisation.get(name)
-        if (
-            isinstance(electrode, dict)
-            and entropic not in electrode
-            and "Particle" not in electrode
-        ):
-            # Optional in BPX, required by PyBaMM. It only matters away from the
-            # reference temperature.
-            electrode[entropic] = 0.0
-            unstated.append(name.lower())
+        materials = _materials(parameterisation.get(name))
+        if len(materials) > 2:
+            raise ValueError(
+                f"the {name.lower()} blends {len(materials)} materials; PyBaMM runs at most two"
+            )
+        if len(materials) == 1 and "Particle" in parameterisation[name]:
+            # PyBaMM fails on a blend of one; it is the same as an electrode without a blend.
+            electrode = parameterisation[name]
+            del electrode["Particle"]
+            electrode.update(materials[0])
+            materials = [electrode]
+        for material in materials:
+            if entropic not in material:
+                # Optional in BPX, required by PyBaMM. It only matters away from the
+                # reference temperature.
+                material[entropic] = 0.0
+                if name.lower() not in unstated:
+                    unstated.append(name.lower())
     kelvin = 273.15 + float(ambient_celsius)
     cell = parameterisation.get("Cell", {})
     if unstated and abs(cell.get("Reference temperature [K]", kelvin) - kelvin) > 0.5:
@@ -607,7 +625,11 @@ def _bpx_model(
             f"zero was used at {ambient_celsius:g} degC."
         )
     extra = parameterisation.get("User-defined", {})
-    resistance = extra.get("Contact resistance [Ohm]") if isinstance(extra, dict) else None
+    resistance = None
+    if isinstance(extra, dict):
+        resistance = extra.get("Contact resistance [Ohm]")
+        extra.pop("description", None)  # text, which BPX allows and PyBaMM reads as a number
+    phases = _phases(document)  # before PyBaMM rewrites the document
     values = pybamm.ParameterValues.create_from_bpx_obj(document)
     updates: dict[str, Any] = {
         "Ambient temperature [K]": kelvin,
@@ -622,9 +644,11 @@ def _bpx_model(
         raise ValueError(f"cannot run a BPX set for model {header!r}, only {sorted(models)}")
     # PyBaMM reads the values in the User-defined section, but a contact
     # resistance has no effect until the model is told to include one.
-    options: dict[str, str] | None = None
+    options: dict[str, Any] = {}
+    if "2" in phases:
+        options["particle phases"] = phases
     if isinstance(resistance, (int, float)) and resistance > 0:
-        options = {"contact resistance": "true"}
+        options["contact resistance"] = "true"
         warnings.append(
             f"The model includes the contact resistance of {resistance * 1e3:.2f} mOhm from the "
             "User-defined section."
@@ -633,7 +657,57 @@ def _bpx_model(
         values.update(updates, check_already_exists=False)
     except TypeError:  # PyBaMM 26.12 dropped the check and the argument
         values.update(updates)
-    return models[header](options=options), values, header
+    return models[header](options=options or None), values, header
+
+
+#: What a function string of BPX consists of: numbers, ``x``, three functions and operators.
+_FUNCTION_TOKEN = re.compile(
+    r"[ \t]+|(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?|(?:exp|tanh|cosh|x)(?![A-Za-z0-9_])|[-+*/()]"
+)
+
+
+def _check_functions(block: Any, where: str) -> None:
+    """Refuse a function string with anything in it that BPX does not define.
+
+    The parser of ``bpx`` accepts any function name, and the string is then run as Python.
+    """
+    if isinstance(block, Mapping):
+        for name, value in block.items():
+            if name == "description" and isinstance(value, str) and "User-defined" in where:
+                continue  # the one text field BPX has among the parameters
+            _check_functions(value, f"{where} / {name}" if where else str(name))
+    elif isinstance(block, (list, tuple)):
+        for value in block:
+            _check_functions(value, where)
+    elif isinstance(block, str):
+        position = 0
+        while position < len(block):
+            token = _FUNCTION_TOKEN.match(block, position)
+            if token is None:
+                word = re.match(r"\w+|.", block[position:], re.DOTALL)
+                raise ValueError(
+                    f"{where}: {word.group() if word else block!r} is not allowed in a function; "
+                    "BPX defines numbers, x, exp, tanh, cosh and the operators + - * / **"
+                )
+            position = token.end()
+
+
+def _materials(electrode: Any) -> list[dict[str, Any]]:
+    """The blocks of an electrode that hold its active materials: one for each of a blend."""
+    if not isinstance(electrode, dict):
+        return []
+    blend = electrode.get("Particle")
+    return list(blend.values()) if isinstance(blend, dict) else [electrode]
+
+
+def _phases(document: Mapping[str, Any]) -> tuple[str, str]:
+    """How many active materials the negative and the positive electrode have."""
+    electrodes = document.get("Parameterisation", {})
+    negative, positive = (
+        str(max(1, len(_materials(electrodes.get(name)))))
+        for name in ("Negative electrode", "Positive electrode")
+    )
+    return negative, positive
 
 
 def _current_profile(
@@ -778,7 +852,7 @@ def _within_limits(
     return len(voltage)
 
 
-def _step_index(solution: Any, numbers: list[int], times: list[float]) -> list[float]:
+def _step_ids(solution: Any, numbers: list[int], times: list[float]) -> list[float]:
     """The 1-based number of the experiment step each output time belongs to."""
     index: list[float] = []
     for number, cycle in zip(numbers, solution.cycles):

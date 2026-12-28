@@ -26,11 +26,14 @@ import re
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
 from ._version import __version__
 
 BTE_VERSION = "0.1.1"
+
+#: The format versions this battwin reads, the same pattern as in the JSON Schema.
+_KNOWN_VERSION = re.compile(r"0\.1\.[0-9]+")
 
 _JSONLD_KEYS = ("@context", "@id", "@type")
 
@@ -65,6 +68,15 @@ def _rfc3339_utc(value: datetime) -> str:
 
 #: Datetime that always serializes to the canonical RFC 3339 UTC 'Z' form.
 UTCDateTime = Annotated[datetime, PlainSerializer(_rfc3339_utc, return_type=str, when_used="json")]
+
+
+def _check_version(declared: str) -> None:
+    """Refuse a format whose rules, the hash rule included, this battwin does not know."""
+    if not _KNOWN_VERSION.fullmatch(declared):
+        raise ValueError(
+            f"the document declares bte_version {declared!r}; battwin {__version__} knows 0.1.x, "
+            "a newer battwin may know it"
+        )
 
 
 class _Section(BaseModel):
@@ -221,6 +233,12 @@ class TwinEnvelope(_Section):
     )
     version: VersionInfo
 
+    @field_validator("bte_version")
+    @classmethod
+    def _version_is_known(cls, value: str) -> str:
+        _check_version(value)
+        return value
+
     @model_validator(mode="after")
     def _extensions_well_formed(self) -> "TwinEnvelope":
         if self.extensions:
@@ -255,6 +273,7 @@ class TwinEnvelope(_Section):
 
     def canonical_json(self) -> str:
         """Deterministic serialization used for content hashing."""
+        _check_version(self.bte_version)  # model_copy() does not validate
         return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
 
     def content_hash(self) -> str:

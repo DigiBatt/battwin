@@ -150,7 +150,7 @@ The Battery Twin Envelope is a document format. It does not:
 
 ## Python support
 
-Python 3.10 – 3.12.
+Python 3.11 – 3.14.
 
 ## Acknowledgements
 

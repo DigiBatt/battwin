@@ -106,20 +106,49 @@ def _voltage(document: dict[str, Any]) -> float:
     return simulate(twin, STEPS, initial_soc=0.8).columns["voltage_volt"][-1]
 
 
-@pytest.mark.xfail(raises=KeyError, reason="PyBaMM is not told that an electrode is blended")
-def test_a_blend_of_one_material_with_itself_is_that_material():
-    blended = _set()
-    half = {**PARTICLE, "Surface area per unit volume [m-1]": 190000.0}
-    blended["Parameterisation"]["Positive electrode"] = {
+def _blend(*materials: dict[str, Any]) -> dict[str, Any]:
+    document = _set()
+    document["Parameterisation"]["Positive electrode"] = {
         **POROUS,
-        "Particle": {"First": dict(half), "Second": dict(half)},
+        "Particle": {f"Material {n}": dict(part) for n, part in enumerate(materials, 1)},
     }
-    document = blended if BPX_VERSION < (1, 2) else _as_1_2(blended)
+    return document if BPX_VERSION < (1, 2) else _as_1_2(document)
+
+
+HALF = {**PARTICLE, "Surface area per unit volume [m-1]": 190000.0}
+
+
+def test_a_blend_of_one_material_with_itself_is_that_material():
     whole = _set() if BPX_VERSION < (1, 2) else _as_1_2(_set())
-    assert _voltage(document) == pytest.approx(_voltage(whole), abs=2e-3)
+    assert _voltage(_blend(HALF, HALF)) == pytest.approx(_voltage(whole), abs=2e-3)
+    assert _voltage(_blend(PARTICLE)) == pytest.approx(_voltage(whole), abs=2e-3)
 
 
-@pytest.mark.xfail(raises=AttributeError, reason="PyBaMM looks for an electrolyte in every set")
+def test_a_blend_runs_as_in_pybamm_itself():
+    import pybamm
+
+    other = {**HALF, "Diffusivity [m2.s-1]": 1e-14, "Particle radius [m]": 3e-6}
+    document = _blend(HALF, other)
+    values = pybamm.ParameterValues.create_from_bpx_obj(copy.deepcopy(document))
+    direct = pybamm.Simulation(
+        pybamm.lithium_ion.DFN({"particle phases": ("1", "2")}),
+        parameter_values=values,
+        experiment=pybamm.Experiment(STEPS, period="10 seconds"),
+    ).solve(initial_soc=0.8)
+    expected = direct["Voltage [V]"].entries[-1]
+    assert _voltage(document) == pytest.approx(expected, abs=2e-3)
+
+
+def test_a_blend_needs_no_entropic_change():
+    bare = {name: value for name, value in HALF.items() if "Entropic" not in name}
+    assert _voltage(_blend(bare, bare)) == pytest.approx(_voltage(_blend(HALF, HALF)), abs=1e-6)
+
+
+def test_a_blend_of_three_materials_is_refused():
+    with pytest.raises(ValueError, match="blends 3 materials"):
+        _voltage(_blend(HALF, HALF, HALF))
+
+
 def test_a_single_particle_set_runs_or_is_refused():
     document = _set("SPM")
     parameters = document["Parameterisation"]
@@ -133,11 +162,23 @@ def test_a_single_particle_set_runs_or_is_refused():
     try:
         assert 2.5 < _voltage(document) < 4.3
     except ValueError as exc:
-        assert "SPM" in str(exc)
+        assert "'SPM' has no electrolyte" in str(exc)
 
 
-@pytest.mark.xfail(raises=RuntimeError, reason="names in function strings are not checked")
-def test_an_unknown_name_in_a_function_string_is_refused_before_bpx_reads_it(monkeypatch):
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("4.0 - unknown_name(x)", "unknown_name"),
+        ("4.0 - xx", "xx"),
+        ("4.0 - x.real", "[.]"),
+        ("4.0 - x[0]", "\\["),
+        ("4.0 - 'x'", "'"),
+        ("4.0 - 2e", "e"),
+        ("4.0\n- x", "n"),
+    ],
+)
+@pytest.mark.parametrize("section", ["Positive electrode", "User-defined"])
+def test_a_function_string_is_checked_before_bpx_reads_it(monkeypatch, text, named, section):
     import pybamm
 
     def read(*args, **kwargs):
@@ -145,9 +186,19 @@ def test_an_unknown_name_in_a_function_string_is_refused_before_bpx_reads_it(mon
 
     monkeypatch.setattr(pybamm.ParameterValues, "create_from_bpx_obj", read)
     document = _set()
-    document["Parameterisation"]["Positive electrode"]["OCP [V]"] = "4.0 - unknown_name(x)"
-    with pytest.raises(ValueError, match="unknown_name"):
+    document["Parameterisation"].setdefault(section, {})["OCP [V]"] = text
+    with pytest.raises(ValueError, match=f"{section} / OCP .*{named}.* is not allowed"):
         _voltage(document)
+
+
+def test_a_function_string_of_bpx_runs():
+    document = _set()
+    positive = document["Parameterisation"]["Positive electrode"]
+    positive["OCP [V]"] = "4.5 - 1.2*x + 1e-3 * exp(-2.E1 * x) - .01*tanh(5*(x - 0.5))/ cosh(x)**2"
+    document["Parameterisation"]["User-defined"] = {"description": "Any text, even f(y)."}
+    if BPX_VERSION >= (1, 2):
+        document = _as_1_2(document)
+    assert 2.5 < _voltage(document) < 4.3
 
 
 @needs_bpx_1_2
