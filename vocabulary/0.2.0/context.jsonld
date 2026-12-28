@@ -1,0 +1,237 @@
+{
+  "@context": {
+    "@version": 1.1,
+    "bte": "https://w3id.org/battinfo/def/0000/",
+    "schema": "https://schema.org/",
+    "dcterms": "http://purl.org/dc/terms/",
+    "prov": "http://www.w3.org/ns/prov#",
+    "xsd": "http://www.w3.org/2001/XMLSchema#",
+    "TwinEnvelope": "bte:TwinEnvelope",
+    "bte_version": "bte:formatVersion",
+    "identity": {
+      "@id": "bte:identity",
+      "@context": {
+        "bte_version": null,
+        "identity": null,
+        "specification": null,
+        "models": null,
+        "state": null,
+        "data": null,
+        "provenance": null,
+        "extensions": null,
+        "version": null,
+        "TwinEnvelope": null,
+        "label": "schema:name",
+        "manufacturer": "schema:manufacturer",
+        "model": "schema:model",
+        "serial_number": "schema:serialNumber",
+        "battinfo_iri": {
+          "@id": "bte:batteryRecord",
+          "@type": "@id"
+        },
+        "passport_id": "bte:passportIdentifier"
+      }
+    },
+    "specification": {
+      "@id": "bte:specification",
+      "@context": {
+        "bte_version": null,
+        "identity": null,
+        "specification": null,
+        "models": null,
+        "state": null,
+        "data": null,
+        "provenance": null,
+        "extensions": null,
+        "version": null,
+        "TwinEnvelope": null,
+        "battinfo_record": {
+          "@id": "bte:specificationRecord",
+          "@type": "@id"
+        },
+        "chemistry": null,
+        "form_factor": null,
+        "nominal_capacity_ah": {
+          "@id": "bte:nominalCapacity",
+          "@type": "xsd:double"
+        },
+        "nominal_voltage_volt": {
+          "@id": "bte:nominalVoltage",
+          "@type": "xsd:double"
+        }
+      }
+    },
+    "models": {
+      "@id": "bte:modelBinding",
+      "@context": {
+        "bte_version": null,
+        "identity": null,
+        "specification": null,
+        "models": null,
+        "state": null,
+        "data": null,
+        "provenance": null,
+        "extensions": null,
+        "version": null,
+        "TwinEnvelope": null,
+        "kind": "dcterms:type",
+        "name": "schema:name",
+        "source": {
+          "@id": "bte:modelDocument",
+          "@type": "@id"
+        },
+        "inline": {
+          "@id": "bte:embeddedModelDocument",
+          "@type": "@json"
+        },
+        "solver_hint": "bte:solverHint",
+        "validity": {
+          "@id": "bte:validityWindow",
+          "@context": {
+            "bte_version": null,
+            "identity": null,
+            "specification": null,
+            "models": null,
+            "state": null,
+            "data": null,
+            "provenance": null,
+            "extensions": null,
+            "version": null,
+            "kind": null,
+            "name": null,
+            "source": null,
+            "inline": null,
+            "solver_hint": null,
+            "validity": null,
+            "TwinEnvelope": null,
+            "temperature_celsius": {
+              "@id": "bte:temperatureWindow",
+              "@container": "@list",
+              "@type": "xsd:double"
+            },
+            "state_of_charge": {
+              "@id": "bte:stateOfChargeWindow",
+              "@container": "@list",
+              "@type": "xsd:double"
+            }
+          }
+        }
+      }
+    },
+    "state": {
+      "@id": "bte:state",
+      "@context": {
+        "bte_version": null,
+        "identity": null,
+        "specification": null,
+        "models": null,
+        "state": null,
+        "data": null,
+        "provenance": null,
+        "extensions": null,
+        "version": null,
+        "TwinEnvelope": null,
+        "as_of": {
+          "@id": "bte:asOf",
+          "@type": "xsd:dateTime"
+        },
+        "state_of_charge": {
+          "@id": "bte:stateOfCharge",
+          "@type": "xsd:double"
+        },
+        "state_of_health": {
+          "@id": "bte:stateOfHealth",
+          "@type": "xsd:double"
+        },
+        "cycle_count": "bte:cycleCount",
+        "internal_resistance_ohm": {
+          "@id": "bte:internalResistance",
+          "@type": "xsd:double"
+        },
+        "energy_throughput_kwh": {
+          "@id": "bte:energyThroughput",
+          "@type": "xsd:double"
+        },
+        "equivalent_full_cycles": {
+          "@id": "bte:equivalentFullCycles",
+          "@type": "xsd:double"
+        },
+        "method": "bte:estimationMethod",
+        "source_data": {
+          "@id": "prov:wasDerivedFrom",
+          "@type": "@id"
+        }
+      }
+    },
+    "data": {
+      "@id": "bte:dataLink",
+      "@context": {
+        "bte_version": null,
+        "identity": null,
+        "specification": null,
+        "models": null,
+        "state": null,
+        "data": null,
+        "provenance": null,
+        "extensions": null,
+        "version": null,
+        "TwinEnvelope": null,
+        "kind": "dcterms:type",
+        "uri": {
+          "@id": "bte:dataLocation",
+          "@type": "@id"
+        },
+        "role": "bte:dataRole",
+        "description": "dcterms:description"
+      }
+    },
+    "provenance": {
+      "@id": "bte:provenance",
+      "@context": {
+        "bte_version": null,
+        "identity": null,
+        "specification": null,
+        "models": null,
+        "state": null,
+        "data": null,
+        "provenance": null,
+        "extensions": null,
+        "version": null,
+        "TwinEnvelope": null,
+        "created": {
+          "@id": "dcterms:created",
+          "@type": "xsd:dateTime"
+        },
+        "created_by": "schema:creator",
+        "tool": "bte:tool",
+        "funding": "schema:funding"
+      }
+    },
+    "extensions": {
+      "@id": "bte:extensions",
+      "@type": "@json"
+    },
+    "version": {
+      "@id": "bte:version",
+      "@context": {
+        "bte_version": null,
+        "identity": null,
+        "specification": null,
+        "models": null,
+        "state": null,
+        "data": null,
+        "provenance": null,
+        "extensions": null,
+        "version": null,
+        "TwinEnvelope": null,
+        "number": "bte:versionNumber",
+        "previous": "bte:previousVersionHash",
+        "changed": "bte:changedSection",
+        "timestamp": {
+          "@id": "bte:versionTimestamp",
+          "@type": "xsd:dateTime"
+        }
+      }
+    }
+  }
+}
