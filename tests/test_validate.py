@@ -3,7 +3,17 @@
 import json
 from pathlib import Path
 
-from battwin import load, load_context, load_schema, validate_dict, validate_file
+import pytest
+
+from battwin import (
+    TwinEnvelope,
+    load,
+    load_context,
+    load_schema,
+    new_envelope,
+    validate_dict,
+    validate_file,
+)
 
 EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "cr2032.twin.json"
 
@@ -99,3 +109,39 @@ def test_malformed_battinfo_iri_reported_by_schema_layer() -> None:
     problems = validate_dict(doc)
     assert any(p.startswith("schema:") and "battinfo_iri" in p and "uri" in p for p in problems)
     assert not any(p.startswith("model:") and "battinfo_iri" in p for p in problems)
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999"])
+@pytest.mark.parametrize(
+    "section",
+    [
+        '"state": {"as_of": "2026-01-01T00:00:00Z", "cycle_count": 1, "energy_throughput_kwh": %s}',
+        '"extensions": {"x:y": [1, {"z": %s}]}',
+        '"models": [{"kind": "bpx", "name": "m", "inline": {"a": [%s]}}]',
+    ],
+)
+def test_a_number_json_does_not_have_is_refused(tmp_path, number, section):
+    text = json.dumps(new_envelope(label="x").to_dict())[:-1] + ", " + section % number + "}"
+    path = tmp_path / "x.twin.json"
+    path.write_text(text)
+    assert validate_file(path)
+    with pytest.raises(ValueError):
+        load(path)
+    with pytest.raises(ValueError):
+        TwinEnvelope.model_validate(json.loads(text))
+
+
+@pytest.mark.parametrize("levels", [201, 1000000])
+def test_deep_nesting_is_refused(tmp_path, levels):
+    path = tmp_path / "x.twin.json"
+    path.write_text('{"extensions": {"x:y": ' + "[" * levels + "]" * levels + "}}")
+    assert "nested" in validate_file(path)[0]
+    with pytest.raises(ValueError, match="nested"):
+        load(path)
+
+
+def test_a_very_large_file_is_refused(tmp_path, monkeypatch):
+    monkeypatch.setattr("battwin._sources._MAX_JSON_BYTES", 10)
+    path = tmp_path / "x.twin.json"
+    path.write_text(json.dumps(new_envelope(label="x").to_dict()))
+    assert "larger" in validate_file(path)[0]

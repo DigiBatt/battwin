@@ -23,11 +23,13 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import secrets
 from datetime import date, datetime, timezone
 from typing import Annotated, Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator, model_validator
 
+from ._sources import json_problem
 from ._version import __version__
 
 BTE_VERSION = "0.1.1"
@@ -79,10 +81,17 @@ def _check_version(declared: str) -> None:
         )
 
 
+def _json_only(value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    problem = json_problem(value)
+    if problem:
+        raise ValueError(problem)
+    return value
+
+
 class _Section(BaseModel):
     """Base for all envelope sections: strict keys, immutable after construction."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
 
 class Identity(_Section):
@@ -147,6 +156,11 @@ class ModelBinding(_Section):
         description="Non-binding hint for implementations, e.g. 'pybamm' or 'battmo'.",
     )
     validity: Optional[ValidityWindow] = None
+
+    @field_validator("inline")
+    @classmethod
+    def _inline_is_json(cls, value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        return _json_only(value)
 
     @model_validator(mode="after")
     def _source_xor_inline(self) -> "ModelBinding":
@@ -239,6 +253,11 @@ class TwinEnvelope(_Section):
         _check_version(value)
         return value
 
+    @field_validator("extensions")
+    @classmethod
+    def _extensions_are_json(cls, value: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        return _json_only(value)
+
     @model_validator(mode="after")
     def _extensions_well_formed(self) -> "TwinEnvelope":
         if self.extensions:
@@ -274,7 +293,7 @@ class TwinEnvelope(_Section):
     def canonical_json(self) -> str:
         """Deterministic serialization used for content hashing."""
         _check_version(self.bte_version)  # model_copy() does not validate
-        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"))
+        return json.dumps(self.to_dict(), sort_keys=True, separators=(",", ":"), allow_nan=False)
 
     def content_hash(self) -> str:
         return "sha256:" + hashlib.sha256(self.canonical_json().encode("utf-8")).hexdigest()
@@ -367,6 +386,12 @@ class TwinEnvelope(_Section):
         return "\n".join(lines)
 
 
+def _new_id(label: str) -> str:
+    """An identifier no other twin has, also not one of the same label made the same day."""
+    slug = "".join(c if c.isalnum() else "-" for c in label.lower()).strip("-")
+    return f"urn:bte:{slug}:{date.today().isoformat()}:{secrets.token_hex(8)}"
+
+
 def new_envelope(
     *,
     label: str,
@@ -377,9 +402,8 @@ def new_envelope(
 ) -> TwinEnvelope:
     """Scaffold a minimal valid envelope (used by ``battwin init``)."""
     now = timestamp or datetime.now(timezone.utc)
-    slug = "".join(c if c.isalnum() else "-" for c in label.lower()).strip("-")
     return TwinEnvelope(
-        id=twin_id or f"urn:bte:{slug}:{date.today().isoformat()}",
+        id=twin_id or _new_id(label),
         identity=Identity(label=label),
         specification=Specification(chemistry=chemistry) if chemistry else None,
         provenance=Provenance(created=now, created_by=created_by, tool=f"battwin/{__version__}"),

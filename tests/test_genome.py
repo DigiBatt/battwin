@@ -208,7 +208,9 @@ def test_pull_reads_the_rest_api_shape():
 
 
 def test_cli_pull(tmp_path, monkeypatch):
-    monkeypatch.setattr("battwin.genome.fetch_battinfo_record", _fetch)
+    monkeypatch.setattr(
+        "battwin.genome.fetch_battinfo_record", lambda iri, origin=None: _fetch(iri)
+    )
     out = tmp_path / "cell.twin.json"
     assert cli.main(["pull", CELL, "--parameters", PARAMETERS, "-o", str(out)]) == 0
     doc = json.loads(out.read_text(encoding="utf-8"))
@@ -536,13 +538,13 @@ def _answers(monkeypatch, *answers):
     waits: list[float] = []
     queue = list(answers)
 
-    def urlopen(request, timeout):
+    def open_address(request, timeout, origin):
         answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
         return answer if isinstance(answer, _Answer) else _Answer(answer)
 
-    monkeypatch.setattr(battinfo_module.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(battinfo_module, "open_address", open_address)
     monkeypatch.setattr(battinfo_module.time, "sleep", waits.append)
     return waits
 
@@ -652,6 +654,10 @@ def test_records_need_a_physical_cell(tmp_path):
 def test_battwin_sends_nothing_and_handles_no_key():
     package = Path(battinfo_module.__file__).parent
     source = "".join(path.read_text("utf-8") for path in package.glob("*.py"))
+    # The one use of the environment: it sets a switch and reads nothing.
+    telemetry = 'os.environ.setdefault("PYBAMM_DISABLE_TELEMETRY", "true")'
+    assert source.count(telemetry) == 1
+    source = source.replace(telemetry, "")
     for word in (".submit(", ".upload(", "api_key", "API_KEY", "credential", "boto3", "os.environ"):
         assert word not in source, word
 

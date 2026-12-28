@@ -78,6 +78,14 @@ result = simulate(twin, steps, initial_soc=0.3)
 result = simulate(twin, measured, initial_soc=0.5, profile_source="https://w3id.org/battinfo/dataset/<uid>")
 ```
 
+The model of a twin made by `pull` is a web address. Name the host to let `simulate` fetch it:
+
+```python
+result = simulate(twin, steps, allow_hosts=["w3id.org"])
+```
+
+A twin may come from someone else, so `simulate` contacts no host that you did not name, and reads files only inside `base_dir`, the current folder unless you set it. A record or a redirect on the public web is never followed to an address on your own network.
+
 `result.columns` has BDF names and signs, so it compares directly with a measured dataset. `step_id` is the number of the experiment step. An equivalent-circuit run also has `state_of_charge`, a fraction from 0 to 1, which BDF does not define. `bdf.read` leaves such a column out unless it is called with `include_unknown=True`. `result.warnings` says when a run stopped early, when steps were skipped and when something in the parameter set was read in a particular way. Check it before you use the numbers.
 
 `result.completed` is false when the run did not get through its profile. The reason is the last of the warnings. These are the usual ones:

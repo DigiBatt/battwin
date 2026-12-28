@@ -28,6 +28,7 @@ from typing import Any
 
 import jsonschema
 
+from ._sources import read_json
 from .validate import _FORMAT_CHECKER
 
 __all__ = ["ecm_ps_problems", "load_ecm_schema", "validate_ecm_ps_file"]
@@ -62,8 +63,10 @@ def ecm_ps_problems(doc: dict[str, Any]) -> list[str]:
 def validate_ecm_ps_file(path: str | Path) -> list[str]:
     """Validate an ECM-PS file; returns problems (empty = valid)."""
     try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        doc = read_json(path)
+    except UnicodeDecodeError:
+        raise  # not a text file at all
+    except ValueError as exc:
         return [f"json: not parseable: {exc}"]
     if not isinstance(doc, dict):
         return ["json: expected a JSON object at the top level"]

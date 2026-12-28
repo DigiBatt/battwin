@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ._sources import read_json
 from .envelope import _JSONLD_KEYS, TwinEnvelope
 
 
@@ -23,8 +24,7 @@ def from_dict(doc: dict[str, Any]) -> TwinEnvelope:
 
 def load(path: str | Path) -> TwinEnvelope:
     """Load an envelope from a ``.twin.json`` / ``.json`` / ``.jsonld`` file."""
-    raw = Path(path).read_text(encoding="utf-8")
-    doc = json.loads(raw)
+    doc = read_json(path)
     if not isinstance(doc, dict):
         raise ValueError(f"{path}: expected a JSON object at the top level")
     return from_dict(doc)
@@ -44,5 +44,7 @@ def save(
     """
     target = Path(path)
     doc = envelope.to_jsonld() if jsonld else envelope.to_dict()
-    target.write_text(json.dumps(doc, indent=indent) + "\n", encoding="utf-8", newline="\n")
+    target.write_text(
+        json.dumps(doc, indent=indent, allow_nan=False) + "\n", encoding="utf-8", newline="\n"
+    )
     return target

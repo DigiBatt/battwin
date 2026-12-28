@@ -31,6 +31,7 @@ from typing import Any
 import jsonschema
 from pydantic import ValidationError
 
+from ._sources import read_json
 from .envelope import _JSONLD_KEYS
 
 SCHEMA_RESOURCE = "twin-envelope.schema.json"
@@ -146,12 +147,38 @@ def _shorten(term: Any) -> str:
     return text
 
 
+def _outside_context(doc: dict[str, Any]) -> str | None:
+    """The first context ``doc`` refers to instead of containing it, which rdflib would fetch."""
+    left: list[Any] = [doc]
+    if doc.get("@context", load_context()) == load_context():
+        # These fields hold JSON, in which the packaged context looks for no other context.
+        models = doc.get("models")
+        left = [{k: v for k, v in doc.items() if k not in ("@context", "extensions", "models")}]
+        left += [
+            {k: v for k, v in model.items() if k != "inline"} if isinstance(model, dict) else model
+            for model in (models if isinstance(models, list) else [models])
+        ]
+    while left:
+        item = left.pop()
+        if isinstance(item, dict):
+            for key, value in item.items():
+                if key in ("@context", "@import"):
+                    for one in value if isinstance(value, list) else [value]:
+                        if isinstance(one, str):
+                            return repr(one)
+                left.append(value)
+        elif isinstance(item, list):
+            left += item
+    return None
+
+
 def shacl_problems(doc: dict[str, Any]) -> list[str]:
     """Validate the JSON-LD rendering of ``doc`` against the packaged shapes.
 
     Plain-JSON documents are wrapped with the packaged ``@context`` (and
     ``@id``/``@type``) first; documents that already carry ``@context`` are
-    parsed as-is. Returns problems formatted like the other layers, prefixed
+    parsed as-is, unless the context is an address or a file name: nothing is
+    fetched. Returns problems formatted like the other layers, prefixed
     ``shacl:``. Requires the optional dependency **pyshacl**.
     """
     try:
@@ -163,6 +190,10 @@ def shacl_problems(doc: dict[str, Any]) -> list[str]:
             "SHACL validation requires the optional dependency pyshacl; "
             'install it with: pip install "battwin[shacl]"'
         ) from exc
+
+    outside = _outside_context(doc)
+    if outside:
+        return [f"shacl: @context: {outside} is not loaded; use the packaged context"]
 
     if "@context" in doc:
         jsonld = doc
@@ -259,8 +290,10 @@ def validate_file(path: str | Path, *, shacl: bool = False) -> list[str]:
     ``battwin[shacl]`` extra).
     """
     try:
-        doc = json.loads(Path(path).read_text(encoding="utf-8"))
-    except json.JSONDecodeError as exc:
+        doc = read_json(path)
+    except UnicodeDecodeError:
+        raise  # not a text file at all
+    except ValueError as exc:
         return [f"json: not parseable: {exc}"]
     if not isinstance(doc, dict):
         return ["json: expected a JSON object at the top level"]
